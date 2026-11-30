@@ -21,10 +21,13 @@ PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>DoseProof operator desk</title>
 <style>
  body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:24px;max-width:1100px;color:#1d2733}
- .banner{background:#fff4d6;border:1px solid #e0b84f;padding:8px 12px;margin-bottom:16px}
+ .banner{background:#fff4d6;border:1px solid #e0b84f;padding:8px 12px;margin-bottom:16px;border-radius:6px}
+ .steps{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0}
+ .step{flex:1 1 200px;background:#f3f7fa;border:1px solid #cdd9e2;border-radius:6px;padding:8px 10px;font-size:13px}
+ .step.active{background:#e4f5ef;border-color:#2c9e79}
  table{border-collapse:collapse;width:100%;margin:12px 0} td,th{border:1px solid #ccd3db;padding:6px 8px;text-align:left;font-size:14px}
- th{background:#eef2f6} .msg{padding:8px 12px;margin:10px 0}.ok{background:#e3f4e6}.err{background:#fde4e4}
- form.inline{display:inline} button{padding:4px 10px} .muted{color:#5d6b7a;font-size:13px}
+ th{background:#eef2f6} .msg{padding:8px 12px;margin:10px 0;border-radius:6px}.ok{background:#e3f4e6}.err{background:#fde4e4}
+ form.inline{display:inline} button{padding:5px 11px;cursor:pointer} .muted{color:#5d6b7a;font-size:13px}
 </style></head><body>
 <div class="banner"><b>Educational simulation only.</b> Not drinking-water operating guidance.</div>
 {% if user %}
@@ -41,7 +44,12 @@ LOGIN = """<h2>Operator desk sign-in</h2>
 <p><label>Password <input type="password" name="password" autocomplete="current-password"></label></p>
 <button>Sign in</button></form>"""
 
-HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
+HOME = """<div class="steps" aria-label="Two-person approval workflow">
+ <div class="step {{ 'active' if user.role == 'requester' else '' }}"><b>1. Ask</b> · Emmanuel requests a new chlorine rate.</div>
+ <div class="step {{ 'active' if user.role == 'approver' else '' }}"><b>2. Approve</b> · Thabani checks and approves the matching request.</div>
+ <div class="step {{ 'active' if user.role == 'operator' else '' }}"><b>3. Send</b> · Tranos (or Emmanuel) sends the approved setting to the pump controller.</div>
+</div>
+<h3>Plant now (step {{ s.sim_step }})</h3>
 {% if run %}<p>{{ run[0] }} · {{ 'Paused' if run[1] else 'Running' }}</p>{% endif %}
 {% if run and user.role == 'operator' %}
 <form method="post" action="{{ url_for('control_run') }}">
@@ -54,10 +62,17 @@ HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
  {% endif %}
 </form>
 {% endif %}
-<table><tr><th>Flow L/s</th><th>Requested feed mg/s</th><th>Accepted feed mg/s</th><th>Actual delivery mg/s</th><th>Pump</th><th>Modeled residual mg/L</th></tr>
+<table><tr>
+ <th title="How much water is flowing through the pipe every second">Flow L/s</th>
+ <th title="The chlorine rate an operator asked for">Requested feed mg/s</th>
+ <th title="The setting the pump controller agreed to use">Accepted feed mg/s</th>
+ <th title="How much chlorine the pump is really putting into the water (0 if stopped)">Actual delivery mg/s</th>
+ <th title="Whether the dosing pump is running or stopped">Pump</th>
+ <th title="Chlorine level in the modeled water (changes after a 4-second delay)">Modeled residual mg/L</th>
+</tr>
 <tr><td>{{ '%.2f'|format(s.flow_l_s) }}</td><td>{{ '%.2f'|format(s.requested_feed_mg_s) }}</td><td>{{ '%.2f'|format(s.accepted_feed_mg_s) }}</td>
 <td>{{ '%.2f'|format(s.actual_delivery_mg_s) }}</td><td>{{ 'running' if s.pump_running else 'stopped' }}</td><td>{{ '%.4f'|format(s.modeled_residual_mg_l) }}</td></tr></table>
-<p class="muted">Accepted feed is the controller setting; actual delivery is what the pump delivers; the residual responds after a delay.</p>
+<p class="muted">Accepted feed is what the controller promised; actual delivery is what really comes out of the pump; water chlorine changes after a 4-second delay.</p>
 {% if user.role == 'operator' %}
 {% if lab_mode %}
 <h3>Lab only · Unapproved change</h3>

@@ -1,33 +1,31 @@
 # FUXA process view
 
-Install with npm.cmd --prefix fuxa ci. FUXA 1.3.4 is pinned from the existing reviewed starter; this does not constitute a configured MVP screen.
+Install with `npm --prefix fuxa ci` (`npm.cmd --prefix fuxa ci` on Windows). FUXA 1.3.4 is pinned from the reviewed starter.
 
-Before first startup create project-local state/_appdata/settings.js that imports ../../node_modules/@frangoteam/fuxa/settings.default.js and sets uiHost to 127.0.0.1 and uiPort to 1881. Do not overwrite an existing state folder. Use npm.cmd --prefix fuxa start afterward. Tranos must verify loopback binding in actual startup output.
+Before first startup create project-local `fuxa/state/_appdata/settings.js` that imports `../../node_modules/@frangoteam/fuxa/settings.default.js` and sets `uiHost` to `127.0.0.1` and `uiPort` to `1881`. Do not overwrite an existing state folder. Start FUXA with `npm --prefix fuxa start` and verify loopback binding (`http://127.0.0.1:1881`) in actual startup output.
 
-Enable the Modbus driver if required. Connect localhost port 1502, device 1, holding registers and poll every 1000 ms. Check the address offset with independent readback; the reviewed 1.3.4 starter uses protocol address 0 as UI address 1. Apply division by 100 once for scaled values.
+## Default local ports across all FUXA projects
 
-Use display widgets only. The observer server itself must reject single/multiple register writes. Save Project and export JSON into this folder after actual configuration; no export or screenshot has been fabricated here.
+All saved FUXA exports in this folder use the standard local DoseProof ports so they work out of the box with `scripts/start-mvp.ps1` or `scripts/start_mvp.py`:
 
-## DoseProof process overview
+| Saved file | Role | Default endpoints |
+| --- | --- | --- |
+| [doseproof-observer-project.json](doseproof-observer-project.json) | Read-only Modbus observer connection (13 UInt16 holding registers, 1000 ms poll, ÷100 scaling once) | `127.0.0.1:1502` (device 1) |
+| [doseproof-process-overview.fuxap](doseproof-process-overview.fuxap) | Read-only visual mimic of inlet, chlorine pump, contact tank, and separate virtual A/B sensors | `http://127.0.0.1:5002/api/sources` |
+| [doseproof-scenario-console.fuxap](doseproof-scenario-console.fuxap) | Local rehearsal view pairing the read-only mimic with the Operator Desk panel | `http://127.0.0.1:5002/api/sources` and `http://127.0.0.1:5000/` |
 
-Import [the process overview](doseproof-process-overview.fuxap) into the demo FUXA instance after exporting its current project. The overview is a read-only mimic of the inlet, chlorine dosing pump, contact tank, two virtual sensors and outlet.
+## Modbus observer setup
 
-The supplied project polls the demo evidence service at `http://127.0.0.1:25202/api/sources`. For another local setup, edit the **DoseProof Evidence API** device address to point to that setup's read-only `/api/sources` endpoint. Start the matching simulator, collector and evidence API before checking the display. The controller accepted feed requires the newer plant feedback field of that name. Freshness labels show whether displayed readings still describe current samples.
+Enable the `modbus-serial` driver if required. Connect localhost port `1502`, device `1`, holding registers and poll every `1000 ms`. Verify protocol address `0` against UI address `1` with `scripts/observer-readback.py`; apply division by `100` once for the six scaled values only. Use display widgets only — the observer server itself rejects single, multi, and mixed register writes.
 
-The pump and tank drawings provide process context. The tank fill graphic does not measure water level. Check that the simulation step advances, flow is reported in L/s, delivered and accepted feed in mg/s, and both sensor readings in mg/L. During the missing-A rehearsal, the retained A reading turns uncertain at age 3 and unavailable at age 10 while B remains fresh.
+## Visual process overview and scenario console
 
-## Interactive scenario console
+Import [doseproof-process-overview.fuxap](doseproof-process-overview.fuxap) into FUXA (`127.0.0.1:1881`) for a read-only visual mimic of the inlet, dosing pump, contact tank, and virtual A/B sensors. Start the collector (`5001`), evidence API (`5002`), and plant (`5000`/`1502`/`1503`) first. The tank graphic provides process context and does not measure water level. During the missing-A rehearsal, the retained Sensor A reading turns uncertain at age 3 and unavailable at age 10 while Sensor B remains fresh.
 
-Import [the scenario console](doseproof-scenario-console.fuxap) for the combined plant view and Operator Desk. The local demo uses FUXA on port 1883, the evidence reader on port 25202, and the Operator Desk on port 25200. For another local setup, update both the **DoseProof Evidence API** address and the **DoseProof Operator Desk** iframe address, plus the full-tab link. Keep the control panel on the demo laptop.
-
-The panel runs the same Operator Desk forms and role checks used in the standalone desk. Tranos can pause, resume, reset and run the labelled lab cases. For an approved change, Emmanuel requests, Thabani approves and Tranos executes. The label "read only" applies to the process display on the left.
-
-The local rehearsal initially used temporary test identities. If a teammate has yet to configure their password for this instance, run the following from the demo checkout. Replace `tranos` with `emmanuel` or `thabani` for the other accounts. Each member enters their own password at the terminal prompt. The running desk reads the configured file at sign-in.
+Import [doseproof-scenario-console.fuxap](doseproof-scenario-console.fuxap) only on the local demo laptop when combining the read-only mimic on the left with the authenticated Operator Desk panel on the right (`http://127.0.0.1:5000/`). Each team member sets their own password privately from the repository root without committing secrets:
 
 ```powershell
-$env:MVP_DESK_USERS_FILE = (Resolve-Path 'evidence/candidate-five-20261103-181902/.env.desk-users.json').Path
-$env:PYTHONPATH = (Resolve-Path '../.capability-review/.venv-runtime').Path
-python -m plant.desk_users set tranos
+.\.venv\Scripts\python.exe -m plant.desk_users set tranos
 ```
 
-Start each scenario from a fresh run. Use [the five-scenario rehearsal](../docs/demo-rehearsal.md) for the actions and expected results. The Operator Desk full-tab link gives the requests table more room if needed.
+Replace `tranos` with `emmanuel` or `thabani` for the other accounts. Start each scenario from a fresh run and follow [the five-scenario rehearsal](../docs/demo-rehearsal.md).

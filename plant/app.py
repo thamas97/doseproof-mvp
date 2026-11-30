@@ -32,7 +32,7 @@ from plant.config import load_baseline, load_service_settings
 from plant.controller import CommandRegistry, ControllerServer, PendingCommand
 from plant.desk import Desk, DeskError
 from plant.desk_web import create_desk_app
-from plant.events import EventFactory, Publisher, plant_feedback, sensor_observation
+from plant.events import EventFactory, Publisher, plant_feedback, sensor_observation, source_heartbeat
 from plant.model import PlantModel
 from plant.observer import ObserverServer, build_snapshot
 from plant.sensors import SensorAdapter
@@ -58,10 +58,12 @@ class Plant:
         run_dir = self.settings.evidence_dir / self.run_id
         self.events = EventFactory(self.run_id)
         self.publisher = Publisher(self.settings.collector_url, run_dir / "plant-source-records.jsonl")
-        # Resume older run outboxes too; their producer IDs/timestamps remain intact.
-        self.replay_publishers = [Publisher(self.settings.collector_url, path)
-                                  for path in self.settings.evidence_dir.glob('*/plant-source-records.jsonl')
-                                  if path.parent != run_dir]
+        # Resume only older run outboxes with unsent records; their threads exit once caught up.
+        self.replay_publishers = [
+            Publisher(self.settings.collector_url, path, stop_when_caught_up=True)
+            for path in self.settings.evidence_dir.glob('*/plant-source-records.jsonl')
+            if path.parent != run_dir and Publisher.has_pending_records(path)
+        ]
         self.observer = ObserverServer(self.settings.bind_host, self.settings.observer_port)
         self.registry = CommandRegistry()
         self.controller = ControllerServer(
@@ -145,6 +147,7 @@ class Plant:
                 run_id = new_run_id()
                 run_dir = self.settings.evidence_dir / run_id
                 publisher = Publisher(self.settings.collector_url, run_dir / 'plant-source-records.jsonl')
+                self.publisher.stop_when_caught_up = True
                 self.replay_publishers.append(self.publisher)
                 self.run_id, self.events, self.publisher = run_id, EventFactory(run_id), publisher
                 self.model.reset()
@@ -153,11 +156,15 @@ class Plant:
                 self.sensor_a_suppressed = False
                 self.ack_counter = 0
                 self.observer.clear()
-                self.desk.requests.clear()
-                self.desk.audit_path = run_dir / 'desk-audit.jsonl'
+                self.desk.reset_for_run(run_dir / 'desk-audit.jsonl')
                 self.paused = True
             elif action in ('pause', 'resume'):
                 self.paused = action == 'pause'
+                self.publisher.publish(source_heartbeat(
+                    self.events, 'plant-model', self.model.sim_step,
+                    'paused' if self.paused else 'running',
+                    f'Operator {user.user_id} selected {action}',
+                ))
             elif action in ('stop-pump', 'suppress-a'):
                 if not self.desk.lab_mode:
                     self.desk._refuse(user, action, 'Enable local lab mode before applying a demo fault.')

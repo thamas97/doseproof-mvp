@@ -80,6 +80,13 @@ def sensor_observation(factory: EventFactory, sample, equipment_id="contact-tank
     )
 
 
+def source_heartbeat(factory: EventFactory, source_id: str, sim_step: int, status: str, reason: str = "") -> dict:
+    payload = {"status": status}
+    if reason:
+        payload["reason"] = reason
+    return factory.make(source_id, "source_heartbeat", sim_step, payload)
+
+
 class Publisher:
     """Durable JSONL outbox with an atomic byte cursor and bounded retry delay.
 
@@ -88,10 +95,29 @@ class Publisher:
     retained receipt; their rejection is recorded in the delivery log.
     """
 
-    def __init__(self, collector_url: str, jsonl_path: Path, timeout_s: float = 2.0) -> None:
+    @staticmethod
+    def has_pending_records(jsonl_path: Path) -> bool:
+        """Return True when a spool file has unsent bytes past its saved cursor."""
+        if not jsonl_path.exists():
+            return False
+        size = jsonl_path.stat().st_size
+        if size == 0:
+            return False
+        cursor_path = jsonl_path.with_suffix('.cursor.json')
+        if not cursor_path.exists():
+            return True
+        try:
+            offset = json.loads(cursor_path.read_text(encoding='utf-8')).get('offset', 0)
+        except (OSError, ValueError, TypeError):
+            return True
+        return not isinstance(offset, int) or offset < size
+
+    def __init__(self, collector_url: str, jsonl_path: Path, timeout_s: float = 2.0,
+                 *, stop_when_caught_up: bool = False) -> None:
         self.collector_url = collector_url
         self.jsonl_path = jsonl_path
         self.timeout_s = timeout_s
+        self.stop_when_caught_up = stop_when_caught_up
         self.sent = 0
         self.failed = 0
         jsonl_path.parent.mkdir(parents=True, exist_ok=True)
@@ -130,6 +156,8 @@ class Publisher:
                 else:
                     line = b''
             if not line or not line.endswith(b'\n'):
+                if self.stop_when_caught_up:
+                    return
                 self._wake.wait(0.25); self._wake.clear(); continue
             request = urllib.request.Request(
                 self.collector_url, data=line[:-1],

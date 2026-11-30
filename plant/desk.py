@@ -72,6 +72,71 @@ class Desk:
         self.requests: dict[str, DoseRequest] = {}
         self.audit_path = audit_path
         audit_path.parent.mkdir(parents=True, exist_ok=True)
+        self._load_state()
+
+    @property
+    def state_path(self) -> Path:
+        return self.audit_path.with_name("desk-state.json")
+
+    def _load_state(self) -> None:
+        if not self.state_path.is_file():
+            return
+        try:
+            items = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(items, list):
+            return
+        for item in items:
+            try:
+                req = DoseRequest(
+                    request_id=item["request_id"],
+                    change_id=item["change_id"],
+                    actor_id=item["actor_id"],
+                    equipment_id=item["equipment_id"],
+                    chemical=item["chemical"],
+                    target=item["target"],
+                    requested_feed_mg_s=float(item["requested_feed_mg_s"]),
+                    created_at=datetime.fromisoformat(item["created_at"].replace("Z", "+00:00")),
+                    status=item["status"],
+                    approval=item.get("approval"),
+                    command=item.get("command"),
+                    acknowledgement=item.get("acknowledgement"),
+                    history=item.get("history") or [],
+                )
+                self.requests[req.request_id] = req
+            except (KeyError, TypeError, ValueError):
+                continue
+
+    def _save_state(self) -> None:
+        self.audit_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = [
+            {
+                "request_id": r.request_id,
+                "change_id": r.change_id,
+                "actor_id": r.actor_id,
+                "equipment_id": r.equipment_id,
+                "chemical": r.chemical,
+                "target": r.target,
+                "requested_feed_mg_s": r.requested_feed_mg_s,
+                "created_at": _iso(r.created_at),
+                "status": r.status,
+                "approval": r.approval,
+                "command": r.command,
+                "acknowledgement": r.acknowledgement,
+                "history": r.history,
+            }
+            for r in self.requests.values()
+        ]
+        temp = self.state_path.with_suffix(".tmp")
+        temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        temp.replace(self.state_path)
+
+    def reset_for_run(self, audit_path: Path) -> None:
+        with self._lock:
+            self.requests.clear()
+            self.audit_path = audit_path
+            audit_path.parent.mkdir(parents=True, exist_ok=True)
 
     # --- helpers -----------------------------------------------------------------
     def _audit(self, user: DeskUser, action: str, outcome: str, detail: str, request_id=None) -> None:
@@ -116,6 +181,7 @@ class Desk:
                 "request_id": req.request_id, "actor_id": req.actor_id, "equipment_id": req.equipment_id,
                 "chemical": req.chemical, "target": req.target, "requested_feed_mg_s": req.requested_feed_mg_s,
             }, req.change_id)
+            self._save_state()
             self._audit(user, "request", "recorded", f"{value} mg/s", req.request_id)
             return req
 
@@ -139,6 +205,7 @@ class Desk:
             self._emit("dose_approval", dict(approval), req.change_id)
             req.approval = approval
             req.status = "approved"
+            self._save_state()
             self._audit(user, "approve", "recorded", f"valid until {approval['expires_at_utc']}", request_id)
             return req
 
@@ -165,6 +232,7 @@ class Desk:
             expires = datetime.fromisoformat(a["expires_at_utc"].replace("Z", "+00:00"))
             if self._clock() >= expires:
                 req.status = "expired"
+                self._save_state()
                 self._refuse(user, "execute", "Approval has expired; request a new approval.", request_id)
             req.command = {
                 "command_id": f"cmd-{uuid.uuid4().hex[:12]}", "request_id": req.request_id,
@@ -173,6 +241,7 @@ class Desk:
             }
             req.status = "sent"
             self._emit("command", dict(req.command), req.change_id)
+            self._save_state()
             self._audit(user, "execute", "sent", f"{req.requested_feed_mg_s} mg/s", request_id)
             self._in_flight += 1
         # write outside the lock: the controller's acknowledgement calls back into the desk
@@ -181,6 +250,7 @@ class Desk:
         except Exception as exc:  # controller refused or unreachable
             with self._lock:
                 req.status = "not acknowledged"
+                self._save_state()
             self._audit(user, "execute", "failed", f"controller write failed: {exc}", request_id)
             raise DeskError("The controller did not accept the command. See the plant log.") from exc
         finally:
@@ -231,4 +301,5 @@ class Desk:
                 if req.command and req.command["command_id"] == command_id:
                     req.acknowledgement = ack
                     req.status = "acknowledged" if ack["accepted"] else "rejected by controller"
+                    self._save_state()
                     return

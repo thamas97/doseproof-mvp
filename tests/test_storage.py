@@ -233,7 +233,7 @@ def test_upgrade_prevents_replacement_of_existing_evidence(database, event, monk
             outcome = store.write_normalized(receipt.receipt_id, event)
     with EvidenceStore(database) as store:
         conn = store._conn
-        assert conn.execute('PRAGMA user_version').fetchone()[0] == 2
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == storage.SCHEMA_VERSION
         conn.execute('PRAGMA recursive_triggers=OFF')
         with pytest.raises(sqlite3.IntegrityError, match='original receipts are immutable'), conn:
             conn.execute('INSERT OR REPLACE INTO raw_events VALUES (?,?,?,?,?,?)',

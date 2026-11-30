@@ -2,9 +2,20 @@
 
 Private three-person educational workspace for Thabani, Tranos and Emmanuel. Target: 3 November 2026; professor review: 4 November. Four hours per person each day from 29 October through 3 November, including the weekend: 72 total team-hours.
 
+## How DoseProof works in 60 seconds
+
+Imagine a simulated toy water treatment plant that adds chlorine to clean water. DoseProof is a **read-only security camera and detective** watching that plant — it **never touches the controls** or commands the pump.
+
+1. **Layer 1 — Simulated Plant (`plant/` + FUXA):** A local water model, dosing pump, two water sensors (A and B), a private controller, and a 2-person Operator Desk where one person asks for a dose change, a second person approves it, and the operator sends it.
+2. **Layer 2 — Collector (`monitor/collector_app.py`):** Receives copied event receipts over local HTTP (`127.0.0.1:5001`) and saves the exact untouched wire bytes first so nothing is ever lost.
+3. **Layer 3 — Validator (`monitor/validation.py`):** Checks every receipt against the shared contract (valid JSON, UTC time, units, allowed sender, no forged payloads). Bad receipts stay locked in storage with an error note.
+4. **Layers 4 & 5 — Linking, Health & Rules (`monitor/processing.py`, `monitor/assurance.py`):** Connects related clues (request → approval → command → acknowledgement → water readings), tracks source freshness and pause heartbeats, and grades checks as `PASS`, `FAIL`, `PENDING`, or `UNVERIFIED` with clickable proof.
+5. **Layer 6 — Evidence Vault (`monitor/storage.py`):** A 6-table SQLite vault with immutability triggers so original evidence can never be edited or deleted.
+6. **Layers 7 & 8 — Read-Only API & Dashboard (`monitor/api_app.py`, `dashboard/`):** A strictly read-only web app (`127.0.0.1:5002`) showing live charts, alerts, approval/fault checks, and exact original receipts.
+
 ## Current status
 
-This integration branch connects the simulated plant and named operator desk to a durable event publisher, validating collector, SQLite storage, read-only evidence API and dashboard. It also saves a narrow sensor/model consistency check with supporting receipt IDs. See [the integrated evidence-path guide](docs/integrated-evidence-path.md) for startup, verification and limits. This branch incorporates the pending work from PRs #1–#3 for integration review; those PRs and main are not merged or accepted by this work. Full approval/fault assurance and human acceptance remain pending.
+This integration branch builds on the pending PR stack (PR #7, DPM-18, PR #8, PR #9) to connect the simulated plant, Operator Desk, FUXA process view, validating collector, SQLite storage, read-only evidence API, and upgraded operations dashboard. It adds autonomous pump/sensor fault checks, delayed water-response verification, pause heartbeats, single-request summary polling, and CI automation. All shared-contract extensions remain proposed for team review, and human peer review / `AC-00`–`AC-10` acceptance remain pending. See [the integrated evidence-path guide](docs/integrated-evidence-path.md) and [team decisions](docs/decisions.md) for boundaries and review status.
 
 ## Start here
 

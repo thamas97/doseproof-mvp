@@ -28,3 +28,38 @@ original receipts and validation errors expose traceability. Five-second future
 clock tolerance and the narrow same-step sensor/model rule are proposed for team
 review; no approval or production-safety conclusion is implied. Parent tasks and
 full MVP scenario acceptance remain pending until actual evidence and human review.
+
+## Layers 1–8 hardening & SDLC proposal — pending team review
+
+Prepared for team review; none of the shared contract files
+(`contracts/event-envelope.schema.json`, `contracts/baseline.json`, or the
+six-table SQLite category contract) were altered silently:
+
+- **Layer 1 & FUXA:** Atomic Operator Desk request persistence (`desk-state.json`
+  alongside `desk-audit.jsonl`, cleared on run reset), replay-publisher exit when
+  historical spools finish, `MVP_EVIDENCE_DIR` override support, unified FUXA
+  default ports (`1881`/`1502`/`5000`/`5002`) with no personal paths, and
+  `plant-model` `source_heartbeat` events (`paused` / `running`) on pause/resume.
+- **Layers 2–3:** Persistent single-writer `EvidenceStore` reuse behind the
+  collector's write lock (avoiding per-POST migration overhead) and explicit
+  producer/payload validation for `source_heartbeat` (`status` in
+  `ok`/`running`/`paused`/`degraded`, `change_id` must be `null`).
+- **Layers 4–6:** SQLite Migration `003_indexes.sql` adding lookup/expression
+  indexes and WAL mode after schema verification (exact six-table contract
+  preserved); verdict `status_history` preserved inside `finding_json`;
+  `run_id`-scoped conflict lookups; and three independent rules exposed under
+  additive `GET /api/assurance`: `unannounced-pump-fault-v1`,
+  `unannounced-sensor-gap-v1`, and `delayed-response-v1` (verifying the contract
+  4-step transport delay and 20%/step curve).
+- **Layers 7–8:** `/api/sources` anchored on `source_health` with
+  `simulation_paused` detection, `event_type` filtering on `/api/events`,
+  single-request atomic `GET /api/summary`, and the upgraded read-only evidence
+  dashboard showing pause banners, change/fault assurance cards, and autonomous
+  checks.
+- **SDLC & tooling:** Ephemeral test ports (`tests/support.py`), lockfile guard
+  (`scripts/setup-python.ps1 -UpdateLock`), cross-platform launcher
+  (`scripts/start_mvp.py`), GitHub Actions CI (`.github/workflows/ci.yml`), and
+  automated system-boundary + browser UI tests.
+
+Human peer review, Emmanuel's GitHub onboarding, contract ratification, and
+`AC-00`–`AC-10` human acceptance remain **Pending / Not run**.

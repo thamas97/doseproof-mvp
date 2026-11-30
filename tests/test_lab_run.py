@@ -24,8 +24,9 @@ def desk_client(app, user_id):
 @pytest.mark.parametrize('lab', [False, True], ids=['approved', 'lab-unapproved'])
 def test_reset_to_step_zero_then_apply_change_and_export(tmp_path, monkeypatch, lab):
     monkeypatch.setenv('MVP_LAB_MODE', '1' if lab else '0')
+    from tests.support import free_port
     evidence = tmp_path / 'evidence'
-    settings = ServiceSettings('127.0.0.1', 0, 15025, 0, 'http://127.0.0.1:9/none', evidence)
+    settings = ServiceSettings('127.0.0.1', 0, free_port(), 0, 'http://127.0.0.1:9/none', evidence)
     plant = Plant('run-earlier', settings=settings)
     plant.tick()
     old_source = plant.publisher.jsonl_path

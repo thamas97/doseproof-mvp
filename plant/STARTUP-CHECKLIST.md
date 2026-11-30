@@ -26,7 +26,6 @@ cd C:\dp-check\doseproof-mvp
 git checkout <candidate branch or commit given by Thabani>
 git rev-parse HEAD
 powershell -NoProfile -File .\scripts\setup-python.ps1
-git restore requirements.lock.txt
 npm.cmd --prefix fuxa ci
 .\.venv\Scripts\python.exe -m pytest tests -q
 ```

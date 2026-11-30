@@ -15,7 +15,9 @@ PRODUCERS = {
     'command': {'operator-desk'}, 'acknowledgement': {'controller'},
     'plant_feedback': {'plant-model'}, 'sensor_observation': {'sensor-a', 'sensor-b'},
     'lab_action': {'operator-desk'},
+    'source_heartbeat': {'operator-desk', 'controller', 'plant-model', 'sensor-a', 'sensor-b'},
 }
+HEARTBEAT_STATUSES = ('ok', 'running', 'paused', 'degraded')
 
 
 class InvalidEvent(ValueError):
@@ -57,7 +59,7 @@ def validate_event(body: bytes, received_at_utc: str) -> dict:
     if emitted_time > utc_time(received_at_utc) + timedelta(seconds=5):
         raise InvalidEvent('Emission time is over five seconds ahead of collector UTC')
     kind, source, payload = event['event_type'], event['source_id'], event['payload']
-    if kind in PRODUCERS and source not in PRODUCERS[kind]:
+    if kind not in PRODUCERS or source not in PRODUCERS[kind]:
         raise InvalidEvent('Source identity does not match this event type')
 
     def text(*names):
@@ -107,6 +109,13 @@ def validate_event(body: bytes, received_at_utc: str) -> dict:
         text('command_id', 'reason'); boolean('accepted'); number('accepted_feed_mg_s')
     elif kind == 'lab_action':
         text('actor_id', 'equipment_id', 'action', 'reason')
+    elif kind == 'source_heartbeat':
+        if payload.get('status') not in HEARTBEAT_STATUSES:
+            raise InvalidEvent('payload.status must be ok, running, paused or degraded')
+        if 'reason' in payload:
+            text('reason')
+        if event['change_id'] is not None:
+            raise InvalidEvent('source_heartbeat must not carry a change_id')
     if kind in ('dose_request', 'dose_approval', 'command', 'acknowledgement', 'lab_action') and event['change_id'] is None:
         raise InvalidEvent('Action events require an explicit change_id')
     return event

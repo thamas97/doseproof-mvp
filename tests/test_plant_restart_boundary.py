@@ -62,7 +62,8 @@ def test_reset_restores_baseline_and_preserves_earlier_records(tmp_path, monkeyp
 
 def test_repeated_runs_match_by_simulation_step(tmp_path, monkeypatch):
     monkeypatch.setenv('MVP_LAB_MODE', '1')
-    settings = ServiceSettings('127.0.0.1', 0, 15061, 0, 'http://127.0.0.1:9/none', tmp_path)
+    from tests.support import free_port
+    settings = ServiceSettings('127.0.0.1', 0, free_port(), 0, 'http://127.0.0.1:9/none', tmp_path)
     plant = Plant('run-before', settings=settings)
 
     def scenario():

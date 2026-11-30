@@ -5,6 +5,7 @@ import os
 import sqlite3
 import sys
 import threading
+import weakref
 
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -13,7 +14,7 @@ from flask import Flask, jsonify, request
 from werkzeug.serving import make_server
 
 from monitor.processing import process_snapshot, recheck_conflicts
-from monitor.assurance import evaluate_change, process_assurance, sweep_pending
+from monitor.assurance import evaluate_change, evaluate_delayed_response, process_assurance, sweep_pending
 from monitor.storage import EvidenceStore
 from monitor.validation import InvalidEvent, validate_event
 
@@ -24,24 +25,55 @@ def database_path():
     return Path(os.environ.get('MVP_DATABASE', ROOT / 'doseproof.db')).resolve()
 
 
+def _close_state(state):
+    store = state.get('store')
+    state['store'] = None
+    if store is not None:
+        try:
+            store.close()
+        except sqlite3.Error:
+            pass
+
+
 def create_app(path=None):
     app = Flask(__name__)
-    app.config['DATABASE'] = Path(path or database_path()).resolve()
+    db_path = Path(path or database_path()).resolve()
+    app.config['DATABASE'] = db_path
     app.config['MAX_CONTENT_LENGTH'] = 1024 * 1024
-    app.extensions['write_lock'] = threading.Lock()
-    with EvidenceStore(app.config['DATABASE']) as store:
+    write_lock = threading.Lock()
+    state = {'store': None}
+
+    def get_store():
+        if state['store'] is None:
+            state['store'] = EvidenceStore(db_path, check_same_thread=False)
+        return state['store']
+
+    def close_store():
+        with write_lock:
+            _close_state(state)
+
+    app.extensions['write_lock'] = write_lock
+    app.extensions['get_store'] = get_store
+    app.extensions['close_store'] = close_store
+    weakref.finalize(app, _close_state, state)
+
+    with write_lock:
+        store = get_store()
         recheck_conflicts(store)
         for row in store._conn.execute('SELECT DISTINCT run_id, change_id FROM normalized_events '
                                        'WHERE change_id IS NOT NULL').fetchall():
             evaluate_change(store._conn, row['run_id'], row['change_id'])
+            evaluate_delayed_response(store._conn, row['run_id'], row['change_id'])
 
     @app.post('/intake/events')
     def intake():
         body = request.get_data(cache=False, as_text=False)
         receipt = None
         try:
-            # Even if the WSGI server is replaced, only one request writes at a time.
-            with app.extensions['write_lock'], EvidenceStore(app.config['DATABASE']) as store:
+            # Even if the WSGI server is replaced, only one request writes at a time
+            # through the persistent single-writer store connection.
+            with write_lock:
+                store = get_store()
                 receipt = store.write_raw(body, content_type=request.content_type)
                 try:
                     if request.mimetype != 'application/json':
@@ -60,6 +92,7 @@ def create_app(path=None):
                 return jsonify(receipt_id=receipt.receipt_id, normalized_id=outcome.normalized_id,
                                processing=outcome.outcome, meaning='Evidence received; no authorization or safety verdict implied'), 201 if outcome.outcome == 'created' else 200
         except (sqlite3.Error, OSError):
+            _close_state(state)
             app.logger.exception('Evidence persistence failed')
             return jsonify(error='persistence_unavailable', receipt_id=receipt.receipt_id if receipt else None,
                            retry=True), 503
@@ -82,9 +115,10 @@ def main():
     def check_deadlines():
         while not stopped.wait(1):
             try:
-                with app.extensions['write_lock'], EvidenceStore(app.config['DATABASE']) as store:
-                    sweep_pending(store)
+                with app.extensions['write_lock']:
+                    sweep_pending(app.extensions['get_store']())
             except (sqlite3.Error, OSError):
+                app.extensions['close_store']()
                 app.logger.exception('Could not refresh evidence deadlines')
 
     worker = threading.Thread(target=check_deadlines, daemon=True)
@@ -95,6 +129,7 @@ def main():
         stopped.set()
         server.server_close()
         worker.join(timeout=6)
+        app.extensions['close_store']()
 
 
 if __name__ == '__main__':

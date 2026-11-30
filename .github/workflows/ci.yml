@@ -1,0 +1,38 @@
+name: DoseProof MVP CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify:
+    name: Test Layers 1–8 & Live Evidence Path
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pinned Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.lock.txt
+          python -m pip check
+
+      - name: Check dashboard JavaScript syntax
+        run: node --check dashboard/app.js
+
+      - name: Run automated test suite
+        run: python -m pytest tests -v
+
+      - name: Run live plant-to-API smoke test
+        run: python scripts/verify-evidence-path.py --output /tmp/doseproof-ci-smoke

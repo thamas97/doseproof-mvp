@@ -15,7 +15,7 @@
       "type": "WebAPI",
       "enabled": true,
       "property": {
-        "address": "http://127.0.0.1:25202/api/sources"
+        "address": "http://127.0.0.1:5002/api/sources"
       },
       "polling": 1000,
       "tags": {

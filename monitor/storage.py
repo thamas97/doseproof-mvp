@@ -16,7 +16,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 
-MIGRATIONS = ('001_evidence.sql', '002_prevent_replacement.sql')
+MIGRATIONS = ('001_evidence.sql', '002_prevent_replacement.sql', '003_indexes.sql')
 SCHEMA_VERSION = len(MIGRATIONS)
 APPLICATION_ID = 0x44504D31  # DPM1; distinguish this database from unrelated files.
 DEFAULT_DATABASE = Path('doseproof.db')
@@ -78,16 +78,17 @@ def open_read_only(path: str | Path) -> sqlite3.Connection:
 class EvidenceStore:
     """One connection owned by one collector thread; do not share across threads."""
 
-    def __init__(self, path: str | Path = DEFAULT_DATABASE):
+    def __init__(self, path: str | Path = DEFAULT_DATABASE, *, check_same_thread: bool = True):
         self.path = Path(path).resolve()
         if not self.path.parent.is_dir():
             raise FileNotFoundError(f'Database directory does not exist: {self.path.parent}')
-        self._conn = sqlite3.connect(self.path, timeout=5)
+        self._conn = sqlite3.connect(self.path, timeout=5, check_same_thread=check_same_thread)
         self._conn.row_factory = sqlite3.Row
         try:
             self._conn.execute('PRAGMA foreign_keys = ON')
             self._conn.execute('PRAGMA synchronous = FULL')
             self._migrate()
+            self._conn.execute('PRAGMA journal_mode = WAL')
         except BaseException:
             self._conn.close()
             raise

@@ -1,11 +1,372 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DoseProof • Evidence desk</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
-<body><header><div><span class="eyebrow">DOSEPROOF / LOCAL SIMULATION</span><h1>Follow the evidence.</h1><p>From modeled water to a saved, explainable observation.</p></div><div class="boundary">READ-ONLY MONITORING<br><small>No treatment controls</small></div></header>
-<main><section class="toolbar"><label>Captured run <select id="run"><option value="">Waiting for captured events</option></select></label><p id="connection" role="status">Connecting to evidence storage…</p></section>
-<aside id="alerts" role="status">Waiting for source health.</aside><section class="cards" id="sources" aria-label="Source observations"></section>
-<section class="panel"><div class="section-title"><h2>Change and fault evidence</h2><span class="tag">Saved findings</span></div><p class="muted">Action records share explicit identifiers. Delivery and sensor readings below are separate observations from the same run.</p><div id="action-alerts" role="status"></div><div id="changes">Waiting for recorded actions.</div></section>
-<section class="panel"><div class="section-title"><div><span class="eyebrow">EXPLAINED CHECK</span><h2>What does the evidence support?</h2></div><span class="tag">Sensor ↔ modeled water</span></div><div id="finding">No saved finding yet. Waiting for a complete same-step observation set.</div><p class="muted">A consistency PASS is historical evidence for one step. It does not establish approval, current source health or drinking-water safety. A/B share the model and laptop.</p></section>
-<section class="panel"><div class="section-title"><h2>Saved event trail</h2><span class="muted">Latest 30 records · refresh every 2 seconds</span></div><div class="scroll"><table><thead><tr><th>Source / event</th><th>Step</th><th>Original sample time</th><th>Collector receipt time</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
-<section class="panel"><h2>Validation and identity issues</h2><p class="muted">Rejected originals remain in storage. This list covers all runs because malformed input may have no trustworthy run ID.</p><div id="errors">No recorded issues.</div></section>
-<section class="panel"><h2>Original receipt</h2><p class="muted">Select an evidence link to inspect the saved bytes and collection metadata.</p><pre id="receipt">No receipt selected.</pre></section>
-<footer>Educational simulation · evidence API reads SQLite only · each finding applies to its named check</footer></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="DoseProof read-only water dosing evidence operations dashboard backed by SQLite.">
+  <title>DoseProof · Chemical Dosing Evidence Dashboard</title>
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2.5C12 2.5 5.5 9.6 5.5 14.3A6.5 6.5 0 0 0 18.5 14.3C18.5 9.6 12 2.5 12 2.5Z"/>
+          <path d="M9.5 14.8l1.8 1.8 3.6-3.8" stroke="#34d399" stroke-width="2"/>
+        </svg>
+      </div>
+      <div class="brand-title">
+        <h1>DOSEPROOF CHEMICAL DOSING EVIDENCE DASHBOARD</h1>
+        <div class="brand-subtitle">Water Treatment Evidence Operations View · Local Educational Simulation</div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="status-readout" role="status" aria-live="polite">
+        <span class="status-label">Evidence Status:</span>
+        <span id="global-status" class="status-value is-neutral">CONNECTING</span>
+      </div>
+      <div class="clock-box">
+        <div id="clock-date" class="clock-date">UTC</div>
+        <div id="clock-time" class="clock-time">--:--:-- UTC</div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="subbar" aria-label="Run selection and dashboard navigation">
+    <div class="subbar-left">
+      <div class="run-control">
+        <label for="run">Captured Run</label>
+        <select id="run">
+          <option value="">Waiting for captured events</option>
+        </select>
+      </div>
+      <div id="alerts" class="story-pill" role="status">Connecting to read-only evidence storage…</div>
+    </div>
+    <div class="subbar-right">
+      <a class="nav-btn is-active" href="#overview-charts">Overview</a>
+      <a class="nav-btn" href="#panel-assurance">Assurance</a>
+      <a class="nav-btn" href="#panel-alerts">Alerts</a>
+      <a class="nav-btn" href="#panel-events">Logs</a>
+      <a class="nav-btn" href="#panel-receipt">Receipts</a>
+      <span class="boundary-chip">Read-Only · No Controls</span>
+    </div>
+  </nav>
+
+  <main class="workspace">
+    <!-- Row 1: Four Real-Time Telemetry Chart Panels -->
+    <section id="overview-charts" class="charts-grid" aria-label="Live telemetry charts">
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Chlorine Residual (mg/L)</h2>
+          <span id="residual-window" class="panel-meta">Recent steps</span>
+        </div>
+        <div class="metric-row">
+          <span id="metric-residual" class="metric-main">-- mg/L</span>
+          <span id="badge-residual" class="badge">WAITING</span>
+        </div>
+        <div id="legend-residual" class="legend-row">
+          <span class="legend-item"><span class="dot dot-emerald"></span>Sensor A: --</span>
+          <span class="legend-item"><span class="dot dot-cyan"></span>Sensor B: --</span>
+          <span class="legend-item"><span class="dot dot-amber"></span>Model: --</span>
+        </div>
+        <div id="chart-residual" class="chart-frame">
+          <div class="chart-empty">Waiting for saved observations…</div>
+        </div>
+        <div id="foot-residual" class="card-foot">
+          <span>Sensors sample modeled water separately</span>
+          <span>Step --</span>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Sensor Agreement (|Δ| mg/L)</h2>
+          <span class="panel-meta">Limit ±0.010 mg/L</span>
+        </div>
+        <div class="metric-row">
+          <span id="metric-delta" class="metric-main">-- mg/L</span>
+          <span id="badge-delta" class="badge">WAITING</span>
+        </div>
+        <div id="legend-delta" class="legend-row">
+          <span class="legend-item"><span class="dot dot-emerald"></span>|A − Model|: --</span>
+          <span class="legend-item"><span class="dot dot-cyan"></span>|B − Model|: --</span>
+        </div>
+        <div id="chart-delta" class="chart-frame">
+          <div class="chart-empty">Waiting for paired same-step samples…</div>
+        </div>
+        <div id="foot-delta" class="card-foot">
+          <span>Same-step sensor vs. modeled water check</span>
+          <span id="foot-delta-step">Step --</span>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Water Flow Rate (L/s)</h2>
+          <span class="panel-meta">Plant feedback</span>
+        </div>
+        <div class="metric-row">
+          <span id="metric-flow" class="metric-main">-- L/s</span>
+          <span id="badge-pump" class="badge">WAITING</span>
+        </div>
+        <div id="legend-flow" class="legend-row">
+          <span class="legend-item"><span class="dot dot-cyan"></span>Modeled flow: --</span>
+          <span class="legend-item"><span class="dot dot-emerald"></span>Equipment: dosing-pump-1</span>
+        </div>
+        <div id="chart-flow" class="chart-frame">
+          <div class="chart-empty">Waiting for plant feedback…</div>
+        </div>
+        <div id="foot-flow" class="card-foot">
+          <span id="foot-flow-age">Original sample age: --</span>
+          <span id="foot-flow-link"></span>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-header">
+          <h2>Actual Delivery (mg/s)</h2>
+          <span class="panel-meta">Pump output</span>
+        </div>
+        <div class="metric-row">
+          <span id="metric-delivery" class="metric-main">-- mg/s</span>
+          <span id="badge-delivery" class="badge">WAITING</span>
+        </div>
+        <div id="legend-delivery" class="legend-row">
+          <span class="legend-item"><span class="dot dot-amber"></span>Delivered chlorine feed</span>
+          <span id="accepted-note" class="legend-item"></span>
+        </div>
+        <div id="chart-delivery" class="chart-frame">
+          <div class="chart-empty">Waiting for delivery records…</div>
+        </div>
+        <div id="foot-delivery" class="card-foot">
+          <span>Delivery is distinct from controller setting</span>
+          <span id="foot-delivery-step">Step --</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Row 2: Three Operations Panels (Alerts | Dosing Flow & Finding | System Health) -->
+    <section class="ops-grid" aria-label="Operational evidence and system health">
+      <aside id="panel-alerts" class="panel panel-alerts">
+        <div class="panel-header">
+          <h2>Alerts &amp; Issues</h2>
+          <span class="panel-meta">Live run + retained errors</span>
+        </div>
+        <div class="alarm-counter is-critical">
+          <span>CRITICAL / DISCREPANCIES</span>
+          <span id="count-critical" class="alarm-count-num">0</span>
+        </div>
+        <div class="alarm-counter is-warning">
+          <span>WARNINGS / ATTENTION</span>
+          <span id="count-warning" class="alarm-count-num">0</span>
+        </div>
+        <div id="alert-items" class="alert-list">
+          <p class="muted">Waiting for saved evidence…</p>
+        </div>
+      </aside>
+
+      <section class="panel" aria-label="Dosing station flow and explained check">
+        <div class="panel-header">
+          <h2>Dosing Evidence Flow &amp; Explained Check</h2>
+          <span class="panel-meta">Read-only · Supporting receipts linked</span>
+        </div>
+        <div class="flow-lanes">
+          <div class="flow-lane">
+            <div class="flow-row">
+              <div class="lane-title-block">
+                <div class="lane-icon is-cyan" aria-hidden="true">Cl</div>
+                <div>
+                  <div class="lane-name">Chlorine Dosing</div>
+                  <div class="lane-sub">dosing-pump-1</div>
+                </div>
+              </div>
+              <div id="lane-dosing" class="flow-steps">
+                <div class="flow-node"><div class="flow-node-label">Status</div><div class="flow-node-val">Waiting…</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flow-lane">
+            <div class="flow-row">
+              <div class="lane-title-block">
+                <div class="lane-icon is-emerald" aria-hidden="true">AB</div>
+                <div>
+                  <div class="lane-name">Water Sensors</div>
+                  <div class="lane-sub">contact-tank (separate A &amp; B)</div>
+                </div>
+              </div>
+              <div id="lane-sensors" class="flow-steps">
+                <div class="flow-node"><div class="flow-node-label">Sensors</div><div class="flow-node-val">Waiting…</div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flow-lane">
+            <div class="flow-row">
+              <div class="lane-title-block">
+                <div class="lane-icon is-amber" aria-hidden="true">CK</div>
+                <div>
+                  <div class="lane-name">Explained Check</div>
+                  <div class="lane-sub">sensor-model-consistency-v1</div>
+                </div>
+              </div>
+              <div id="finding" class="finding-body">
+                <p class="muted">No saved finding yet. Waiting for a complete same-step observation set.</p>
+              </div>
+            </div>
+          </div>
+
+          <div id="lane-actions-wrap" class="flow-lane" hidden>
+            <div class="flow-row">
+              <div class="lane-title-block">
+                <div class="lane-icon is-cyan" aria-hidden="true">AC</div>
+                <div>
+                  <div class="lane-name">Recorded Actions</div>
+                  <div class="lane-sub">Latest change trail in run</div>
+                </div>
+              </div>
+              <div id="lane-actions" class="flow-steps"></div>
+            </div>
+          </div>
+        </div>
+        <p class="fine-print">A consistency PASS is historical evidence for one step. It does not establish approval, current source freshness, or drinking-water safety. Sensor A and B share one local model and laptop.</p>
+      </section>
+
+      <section class="panel" aria-label="System and source health">
+        <div class="panel-header">
+          <h2>System Health</h2>
+          <span id="connection" class="panel-meta">Connecting…</span>
+        </div>
+        <div id="sources" class="health-stack">
+          <div class="health-tile">
+            <div class="health-left">
+              <div class="health-name">Sensors (A &amp; B)</div>
+              <div class="health-detail">Waiting for source freshness…</div>
+            </div>
+            <div class="health-right">
+              <div class="health-big">--</div>
+              <div class="health-sub">Waiting</div>
+            </div>
+          </div>
+          <div class="health-tile">
+            <div class="health-left">
+              <div class="health-name">Plant Model</div>
+              <div class="health-detail">Waiting for feedback…</div>
+            </div>
+            <div class="health-right">
+              <div class="health-big">--</div>
+              <div class="health-sub">Waiting</div>
+            </div>
+          </div>
+          <div class="health-tile">
+            <div class="health-left">
+              <div class="health-name">Evidence Store</div>
+              <div class="health-detail">SQLite read-only reader</div>
+            </div>
+            <div class="health-right">
+              <div class="health-big">--</div>
+              <div class="health-sub">Waiting</div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- Row 2.5: Change, Lab Fault & Autonomous Assurance Findings -->
+    <section id="panel-assurance" class="assurance-grid" aria-label="Change, fault and autonomous assurance findings">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Change &amp; Lab Fault Assurance</h2>
+          <span class="panel-meta">Approval chain · Lab fault windows</span>
+        </div>
+        <p class="fine-print">Action records share explicit change IDs. Water and pump readings shown inside each card are separate observations from the same run.</p>
+        <div id="action-alerts" class="action-alert-bar" role="status"></div>
+        <div id="changes" class="change-stack">
+          <p class="muted">No change or lab fault findings recorded for this run yet.</p>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Autonomous &amp; Delayed-Response Checks</h2>
+          <span class="panel-meta">Independent of lab markers</span>
+        </div>
+        <p class="fine-print">Checks 4-step transport delay + 20%/step water curve after accepted changes, unannounced pump stops, and unannounced 10-step sensor dropouts.</p>
+        <div id="assurance" class="change-stack">
+          <p class="muted">No autonomous fault or delayed-response findings for this run yet.</p>
+        </div>
+      </section>
+    </section>
+
+    <!-- Row 3: Filterable Event Trail & Receipt Proof Inspector -->
+    <section class="detail-grid" aria-label="Saved event log and original receipt proof">
+      <section id="panel-events" class="panel">
+        <div class="panel-header">
+          <h2>Saved Event Trail</h2>
+          <span class="panel-meta">Single-request summary · polls every 2s</span>
+        </div>
+        <div class="filter-bar">
+          <select id="filter-source" aria-label="Filter events by source">
+            <option value="">All sources</option>
+            <option value="plant-model">plant-model</option>
+            <option value="sensor-a">sensor-a</option>
+            <option value="sensor-b">sensor-b</option>
+            <option value="operator-desk">operator-desk</option>
+            <option value="controller">controller</option>
+          </select>
+          <select id="filter-type" aria-label="Filter events by type">
+            <option value="">All event types</option>
+            <option value="plant_feedback">plant_feedback</option>
+            <option value="sensor_observation">sensor_observation</option>
+            <option value="dose_request">dose_request</option>
+            <option value="dose_approval">dose_approval</option>
+            <option value="command">command</option>
+            <option value="acknowledgement">acknowledgement</option>
+            <option value="lab_action">lab_action</option>
+            <option value="source_heartbeat">source_heartbeat</option>
+          </select>
+          <input id="filter-change" type="text" placeholder="Filter by change_id…" aria-label="Filter events by change ID">
+          <button id="filter-clear" type="button" class="link-btn">Clear filters</button>
+        </div>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>Source / Event</th>
+                <th>Step</th>
+                <th>Reading / Detail</th>
+                <th>Original Sample UTC</th>
+                <th>Collector Receipt UTC</th>
+                <th>Proof</th>
+              </tr>
+            </thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="panel-receipt" class="panel">
+        <div class="panel-header">
+          <h2>Original Receipt Proof</h2>
+          <span class="panel-meta">Exact retained wire bytes</span>
+        </div>
+        <div id="receipt-summary" class="receipt-summary">
+          <p class="muted">Select any <strong>Original</strong> or <strong>Proof</strong> button to verify the saved record, original timestamps, and exact retained wire bytes.</p>
+        </div>
+        <details id="receipt-raw-drawer" class="raw-drawer">
+          <summary>Technical Proof (Raw Wire Bytes, Base64 &amp; SHA-256)</summary>
+          <pre id="receipt">No receipt selected.</pre>
+        </details>
+      </section>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>Educational simulation only · Evidence API opens SQLite in read-only mode · No treatment commands or mutation routes exist on this listener.</span>
+    <span>Freshness uses original source UTC: stale ≥ 3s, unavailable ≥ 10s · Paused state reported via source_heartbeat (proposed teaching thresholds).</span>
+  </footer>
+</body>
+</html>

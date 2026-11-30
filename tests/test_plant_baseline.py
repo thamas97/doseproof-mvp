@@ -13,11 +13,11 @@ from plant.events import EventFactory, plant_feedback, sensor_observation
 from plant.model import PlantModel
 from plant.observer import ObserverServer, build_snapshot
 from plant.sensors import SensorAdapter
+from tests.support import free_port
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = json.loads((ROOT / "contracts/event-envelope.schema.json").read_text())
 VALIDATOR = Draft202012Validator(SCHEMA, format_checker=FormatChecker())
-TEST_PORT = 15020  # not 1502, so a running plant is never disturbed
 
 
 def test_baseline_holds_steady_at_one():
@@ -86,10 +86,11 @@ def test_events_match_shared_contract():
 
 def test_observer_serves_reads_and_refuses_network_writes():
     async def scenario():
-        observer = ObserverServer("127.0.0.1", TEST_PORT)
+        port = free_port()
+        observer = ObserverServer("127.0.0.1", port)
         task = asyncio.create_task(observer.serve())
         await asyncio.sleep(0.3)
-        client = AsyncModbusTcpClient("127.0.0.1", port=TEST_PORT)
+        client = AsyncModbusTcpClient("127.0.0.1", port=port)
         await client.connect()
         try:
             initial = await client.read_holding_registers(0, count=13, device_id=1)
