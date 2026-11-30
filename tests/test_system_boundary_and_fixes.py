@@ -376,3 +376,72 @@ def test_api_summary_event_type_filter_and_read_only_refusal(tmp_path):
             assert api.delete(endpoint).status_code == 405
     finally:
         collector.extensions['close_store']()
+
+
+def test_four_cyber_threat_demo_scenarios_end_to_end(tmp_path):
+    """Verify baseline + all 4 cyber threat scenarios through live HTTP Collector -> SQLite -> Read-Only API."""
+    import importlib.util
+    import threading
+    from werkzeug.serving import make_server
+    from monitor.assurance import CONCEALED_RULE
+    from tests.support import free_port
+
+    spec = importlib.util.spec_from_file_location('run_demo_scenarios', ROOT / 'scripts' / 'run-demo-scenarios.py')
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+
+    db = tmp_path / 'demo-threats.db'
+    collector = collector_app(db)
+    api = api_app(db).test_client()
+    port = free_port()
+    server = make_server('127.0.0.1', port, collector, threaded=False)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        client = demo.CollectorClient(f'http://127.0.0.1:{port}/intake/events')
+        runs = demo.execute_choice(client, 'all', delay=0.0)
+        assert len(runs) == 5
+        r0, r1, r2, r3, r4 = runs
+
+        # 0: Normal approved change -> PASS across consistency, approval, and delayed curve
+        s0 = api.get(f'/api/summary?run_id={r0}').json
+        assert s0['findings'][0]['status'] == 'PASS'
+        assert s0['changes'][0]['status'] == 'PASS'
+        assert any(a['rule_id'] == DELAY_RULE and a['status'] == 'PASS' for a in s0['assurance'])
+        assert not any(a['status'] == 'FAIL' for a in s0['assurance'])
+
+        # 1: Threat 1 — Unauthorized change by authorized employee
+        s1 = api.get(f'/api/summary?run_id={r1}').json
+        assert s1['changes'][0]['status'] == 'FAIL'
+        assert s1['changes'][0]['threat']['code'] == 'THREAT-01'
+        assert s1['changes'][0]['threat']['severity'] == 'CRITICAL'
+
+        # 2: Threat 2 — Manipulation of approved equipment settings (approval mismatch + delivery tampering)
+        s2 = api.get(f'/api/summary?run_id={r2}').json
+        assert s2['changes'][0]['status'] == 'FAIL'
+        assert s2['changes'][0]['threat']['code'] == 'THREAT-02'
+        assert '15 mg/s' in s2['changes'][0]['reason'] and '32 mg/s' in s2['changes'][0]['reason']
+        pump_alerts = [a for a in s2['assurance'] if a['rule_id'] == AUTO_PUMP_RULE]
+        assert pump_alerts and pump_alerts[0]['status'] == 'FAIL'
+        assert pump_alerts[0]['threat']['code'] == 'THREAT-02'
+
+        # 3: Threat 3 — Sensor manipulation (spoofed reading FAIL + 409 identity conflict retained)
+        s3 = api.get(f'/api/summary?run_id={r3}').json
+        assert s3['findings'][0]['status'] == 'FAIL'
+        assert s3['findings'][0]['threat']['code'] == 'THREAT-03'
+        assert 'sensor-a' in s3['findings'][0]['reason']
+        assert any(e['code'] == 'event_identity_conflict' for e in s3['errors'])
+
+        # 4: Threat 4 — Concealed activity (autonomous concealed-change-v1 FAIL + missing-approval chain)
+        s4 = api.get(f'/api/summary?run_id={r4}').json
+        concealed = [a for a in s4['assurance'] if a['rule_id'] == CONCEALED_RULE]
+        assert concealed and concealed[0]['status'] == 'FAIL'
+        assert concealed[0]['threat']['code'] == 'THREAT-04'
+        assert '15 mg/s to 26 mg/s' in concealed[0]['reason']
+        assert s4['changes'][0]['threat']['code'] == 'THREAT-04'
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=4)
+        collector.extensions['close_store']()
+

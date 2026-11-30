@@ -48,6 +48,7 @@
     <div class="subbar-right">
       <a class="nav-btn is-active" href="#overview-charts">Overview</a>
       <a class="nav-btn" href="#panel-assurance">Assurance</a>
+      <a class="nav-btn" href="#panel-escalation">Escalation</a>
       <a class="nav-btn" href="#panel-alerts">Alerts</a>
       <a class="nav-btn" href="#panel-events">Logs</a>
       <a class="nav-btn" href="#panel-receipt">Receipts</a>
@@ -162,6 +163,10 @@
         <div class="alarm-counter is-warning">
           <span>WARNINGS / ATTENTION</span>
           <span id="count-warning" class="alarm-count-num">0</span>
+        </div>
+        <div class="alarm-counter is-escalated">
+          <span>ESCALATED / TRIAGED</span>
+          <span id="count-escalated" class="alarm-count-num">0</span>
         </div>
         <div id="alert-items" class="alert-list">
           <p class="muted">Waiting for saved evidence…</p>
@@ -294,11 +299,57 @@
           <h2>Autonomous &amp; Delayed-Response Checks</h2>
           <span class="panel-meta">Independent of lab markers</span>
         </div>
-        <p class="fine-print">Checks 4-step transport delay + 20%/step water curve after accepted changes, unannounced pump stops, and unannounced 10-step sensor dropouts.</p>
+        <p class="fine-print">Checks 4-step transport delay + 20%/step water curve, equipment delivery tampering, concealed feed changes (missing audit trail), and 10-step sensor dropouts.</p>
         <div id="assurance" class="change-stack">
-          <p class="muted">No autonomous fault or delayed-response findings for this run yet.</p>
+          <p class="muted">No autonomous fault, concealed-activity, or delayed-response findings for this run yet.</p>
         </div>
       </section>
+    </section>
+
+    <!-- Row 2.75: Investigator Escalation & Disposition Workflow -->
+    <section id="panel-escalation" class="panel escalation-panel" aria-label="Investigator escalation and disposition workflow">
+      <div class="panel-header">
+        <h2>Investigator Escalation &amp; Disposition Workflow</h2>
+        <span class="panel-meta">Backend threat routing · Session triage &amp; forensic bundle export</span>
+      </div>
+      <div class="escalation-grid">
+        <div id="escalation-summary" class="escalation-card">
+          <p class="muted">Select <strong>Triage / Escalate</strong> on any alert or anomaly to inspect backend threat classification, recommended response steps, escalation owner, and disposition history.</p>
+        </div>
+        <form id="disposition-form" class="escalation-card disposition-form">
+          <div class="form-row">
+            <label for="disp-status">Disposition Status</label>
+            <select id="disp-status">
+              <option value="NEW">New (Untriaged)</option>
+              <option value="ACKNOWLEDGED">Acknowledged (Reviewing Evidence)</option>
+              <option value="ESCALATED">Escalated to Supervisor / OT Security</option>
+              <option value="CONTAINED">Contained / Under Investigation</option>
+              <option value="RESOLVED">Resolved / False Positive</option>
+            </select>
+          </div>
+          <div class="form-split">
+            <div class="form-row">
+              <label for="disp-investigator">Investigator</label>
+              <input id="disp-investigator" type="text" placeholder="e.g. Thabani / Katekiso / Stephen">
+            </div>
+            <div class="form-row">
+              <label for="disp-owner">Escalation Target</label>
+              <input id="disp-owner" type="text" placeholder="Auto-filled from threat policy">
+            </div>
+          </div>
+          <div class="form-row">
+            <label for="disp-notes">Investigation &amp; Escalation Notes</label>
+            <textarea id="disp-notes" rows="2" placeholder="Record findings, supervisor contact, or verification notes…"></textarea>
+          </div>
+          <div class="disposition-actions">
+            <button id="btn-save-disposition" type="submit" class="action-btn is-primary">Save Disposition</button>
+            <button id="btn-escalate-now" type="button" class="action-btn is-danger">Escalate Now (1-Click)</button>
+            <button id="btn-export-brief" type="button" class="action-btn">Export Forensic Brief (.json)</button>
+          </div>
+          <p id="disp-feedback" class="fine-print" role="status">Passive boundary preserved: triage notes stay in this investigator session and never modify immutable SQLite source receipts or send plant commands.</p>
+          <div id="disp-timeline" class="disp-timeline"></div>
+        </form>
+      </div>
     </section>
 
     <!-- Row 3: Filterable Event Trail & Receipt Proof Inspector -->

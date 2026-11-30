@@ -333,9 +333,10 @@ body {
 
 .panel-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .panel-header h2 {
@@ -350,7 +351,6 @@ body {
 .panel-meta {
   font-size: 11px;
   color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .muted {
@@ -1131,6 +1131,179 @@ details.change-card > summary::-webkit-details-marker {
 }
 
 /* --------------------------------------------------------------------------
+   Threat Badges & Investigator Escalation / Disposition Workflow
+   -------------------------------------------------------------------------- */
+.alarm-counter.is-escalated {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+}
+
+.badge.threat {
+  background: rgba(248, 113, 113, 0.18);
+  color: #fecaca;
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.badge.disp-ESCALATED {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.6);
+}
+
+.badge.disp-ACKNOWLEDGED,
+.badge.disp-CONTAINED {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.45);
+}
+
+.badge.disp-RESOLVED {
+  background: rgba(52, 211, 153, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.escalation-panel {
+  border-color: #213a4f;
+}
+
+.escalation-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 14px;
+}
+
+.escalation-card {
+  background: var(--bg-inset);
+  border: 1px solid #1f3548;
+  border-radius: var(--radius-md);
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.escalation-route {
+  background: rgba(248, 113, 113, 0.08);
+  border: 1px solid rgba(248, 113, 113, 0.3);
+  border-radius: var(--radius-sm);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.escalation-route strong {
+  color: #fecaca;
+}
+
+.disposition-form {
+  gap: 10px;
+}
+
+.form-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.form-row label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.form-row select,
+.form-row input,
+.form-row textarea {
+  background: #0d1c29;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  padding: 6px 9px;
+  outline: none;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.form-row select:focus,
+.form-row input:focus,
+.form-row textarea:focus {
+  border-color: var(--cyan);
+}
+
+.disposition-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.action-btn {
+  background: #142838;
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 7px 11px;
+  cursor: pointer;
+}
+
+.action-btn:hover {
+  border-color: var(--cyan);
+}
+
+.action-btn.is-primary {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.action-btn.is-danger {
+  background: rgba(248, 113, 113, 0.2);
+  border-color: rgba(248, 113, 113, 0.6);
+  color: #fecaca;
+}
+
+.disp-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.disp-entry {
+  background: #0d1b27;
+  border: 1px solid #1c3245;
+  border-radius: var(--radius-sm);
+  padding: 6px 9px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------
    Responsive Breakpoints
    -------------------------------------------------------------------------- */
 @media (max-width: 1240px) {
@@ -1144,6 +1317,7 @@ details.change-card > summary::-webkit-details-marker {
     grid-column: 1 / -1;
   }
   .assurance-grid,
+  .escalation-grid,
   .detail-grid {
     grid-template-columns: 1fr;
   }
@@ -1176,7 +1350,9 @@ details.change-card > summary::-webkit-details-marker {
   }
   .charts-grid,
   .ops-grid,
-  .assurance-grid {
+  .assurance-grid,
+  .escalation-grid,
+  .form-split {
     grid-template-columns: 1fr;
   }
   .kv-grid {

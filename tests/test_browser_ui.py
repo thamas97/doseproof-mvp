@@ -208,3 +208,58 @@ def test_operator_desk_browser_login_two_person_approval_and_pause(tmp_path, mon
         for pub in plant.replay_publishers:
             pub.close()
         _stop_wsgi(desk_server, desk_thread)
+
+
+def test_dashboard_escalation_and_disposition_workflow(tmp_path):
+    """Exercise Threat 4 live detection + Investigator Escalation & Disposition UI in Chromium."""
+    import importlib.util
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location('run_demo_scenarios', root / 'scripts' / 'run-demo-scenarios.py')
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+
+    db = tmp_path / 'escalation-ui.db'
+    collector = collector_app(db)
+    api = api_app(db)
+    c_port, a_port = free_port(), free_port()
+    c_server, c_thread = _start_wsgi(collector, c_port)
+    a_server, a_thread = _start_wsgi(api, a_port)
+    try:
+        demo.execute_choice(demo.CollectorClient(f'http://127.0.0.1:{c_port}/intake/events'), '4', delay=0.0)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={'width': 1440, 'height': 960})
+                errs = []
+                page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+                page.on('pageerror', lambda e: errs.append(str(e)))
+
+                page.goto(f'http://127.0.0.1:{a_port}/', wait_until='networkidle')
+                page.wait_for_function("() => document.querySelector('#global-status').textContent.includes('THREAT-04')")
+                assert 'THREAT-04' in page.locator('#escalation-summary').inner_text()
+
+                # Fill investigator details and trigger 1-click escalation
+                page.fill('#disp-investigator', 'Katekiso')
+                page.fill('#disp-notes', 'Escalated concealed 15->26 mg/s change to Plant Manager.')
+                page.click('#btn-escalate-now')
+
+                page.wait_for_function("() => document.querySelector('#count-escalated').textContent === '1'")
+                assert 'DISPOSITION: ESCALATED' in page.locator('#escalation-summary').inner_text()
+                assert 'Katekiso' in page.locator('#disp-timeline').inner_text()
+                assert 'DISPOSITION: ESCALATED' in page.locator('#alert-items').inner_text()
+
+                # Verify mobile layout has zero horizontal overflow
+                page.set_viewport_size({'width': 390, 'height': 844})
+                page.wait_for_timeout(200)
+                overflow = page.evaluate('() => document.documentElement.scrollWidth - window.innerWidth')
+                assert overflow <= 0, f'Mobile overflow: {overflow}px'
+                assert errs == [], f'Browser errors: {errs}'
+            finally:
+                browser.close()
+    finally:
+        _stop_wsgi(c_server, c_thread)
+        _stop_wsgi(a_server, a_thread)
+        collector.extensions['close_store']()
+

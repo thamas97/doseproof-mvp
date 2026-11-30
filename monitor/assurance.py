@@ -1,4 +1,4 @@
-"""Assess action records, labelled demo faults and autonomous checks using saved evidence only."""
+"""Assess action records, labelled demo faults and autonomous threat checks using saved evidence only."""
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -11,7 +11,8 @@ FAULT_RULE = 'lab-fault-response-v1'
 AUTO_PUMP_RULE = 'unannounced-pump-fault-v1'
 AUTO_SENSOR_RULE = 'unannounced-sensor-gap-v1'
 DELAY_RULE = 'delayed-response-v1'
-AUTONOMOUS_RULES = (AUTO_PUMP_RULE, AUTO_SENSOR_RULE, DELAY_RULE)
+CONCEALED_RULE = 'concealed-change-v1'
+AUTONOMOUS_RULES = (AUTO_PUMP_RULE, AUTO_SENSOR_RULE, DELAY_RULE, CONCEALED_RULE)
 ACTION_TYPES = ('dose_request', 'dose_approval', 'command', 'acknowledgement', 'lab_action')
 FAULTS = ('stop-pump', 'suppress-a')
 BASELINE = json.loads((Path(__file__).resolve().parents[1] / 'contracts/baseline.json').read_text(encoding='utf-8'))
@@ -19,6 +20,57 @@ EVENT_ROWS = '''
     SELECT n.normalized_id, n.first_receipt_id, n.event_json, r.received_at_utc
     FROM normalized_events n JOIN raw_events r ON r.receipt_id=n.first_receipt_id
 '''
+
+
+def _threat(code, name, severity, escalation_target, sla_minutes, recommended_action):
+    return {
+        'code': code,
+        'name': name,
+        'severity': severity,
+        'escalation_target': escalation_target,
+        'sla_minutes': sla_minutes,
+        'recommended_action': recommended_action,
+    }
+
+
+def _classify_action_threat(events, status, reason, conflicts):
+    if status == 'PASS':
+        return None
+    if conflicts:
+        return _threat(
+            'THREAT-04', 'Conflicting / Tampered Audit Record', 'CRITICAL',
+            'OT Security & Forensic Investigator', 5,
+            'Compare conflicting raw receipts for this change_id and preserve full audit evidence before taking corrective action.',
+        )
+    command = events.get('command')
+    lab = events.get('lab_action')
+    is_lab = bool(lab or (command and command['payload'].get('lab_unapproved') is True))
+    if is_lab:
+        return _threat(
+            'THREAT-01', 'Unauthorized Change by Authorized Employee', 'CRITICAL',
+            'Plant Operations Supervisor & OT Security Lead', 5,
+            'Verify current dosing setpoint at the pump skid, contact the executing operator immediately, and preserve command/acknowledgement receipts.',
+        )
+    if 'missing' in reason.lower() or 'waiting for' in reason.lower() or 'no matching' in reason.lower():
+        if 'command' in events or 'acknowledgement' in events:
+            sev = 'CRITICAL' if status == 'UNVERIFIED' else 'HIGH'
+            return _threat(
+                'THREAT-04', 'Concealed Activity (Missing Audit Trail)', sev,
+                'Forensic Investigator, Plant Manager & OT Security', 5 if sev == 'CRITICAL' else 15,
+                'A dosing change occurred without a complete authorization record. Escalate to determine who authorized the change and inspect missing desk/approval logs.',
+            )
+        return None
+    if 'manipulated' in reason.lower() or 'does not match' in reason.lower() or 'contradict' in reason.lower():
+        return _threat(
+            'THREAT-02', 'Manipulation of Approved Equipment Settings', 'CRITICAL',
+            'Plant Operations Supervisor & Controls Engineer', 5,
+            'Executed or controller-accepted feed disagrees with supervisor approval. Verify physical pump setpoint and audit PLC/controller access logs.',
+        )
+    return _threat(
+        'THREAT-02', 'Dosing Authorization / Control Anomaly', 'HIGH',
+        'Plant Operations Supervisor', 15,
+        'Review all action receipts in this change chain and verify controller state.',
+    )
 
 
 def evidence_rows(conn, query, params):
@@ -106,6 +158,12 @@ def assess_action(events, deadline, now):
         return 'FAIL', 'The original timestamps or steps contradict the action sequence.'
     c, ack = command['payload'], events['acknowledgement']['payload']
     if c['command_id'] != ack['command_id'] or not ack['accepted'] or c['requested_feed_mg_s'] != ack['accepted_feed_mg_s']:
+        if not is_lab and 'dose_approval' in events and ack.get('accepted') and events['dose_approval']['payload'].get('approved_feed_mg_s') != ack['accepted_feed_mg_s']:
+            ap = events['dose_approval']['payload']
+            return 'FAIL', (
+                f"Manipulated approved setting: supervisor {ap['approver_id']} approved {ap['approved_feed_mg_s']:g} mg/s, "
+                f"command sent {c['requested_feed_mg_s']:g} mg/s, but controller applied {ack['accepted_feed_mg_s']:g} mg/s."
+            )
         return 'FAIL', 'The controller response rejects or does not match the command and its requested feed.'
     if utc_time(events['acknowledgement']['source_timestamp_utc']) - utc_time(command['source_timestamp_utc']) > timedelta(seconds=10):
         return 'FAIL', 'The original acknowledgement arrived outside the ten-second response window.'
@@ -114,9 +172,19 @@ def assess_action(events, deadline, now):
         if (marker.get('action') == 'lab_unapproved_change' and marker.get('approved') is False
                 and c.get('lab_unapproved') is True and c['request_id'] is None and c['approval_id'] is None
                 and all(marker.get(key) == c[key] for key in ('command_id', 'actor_id', 'equipment_id', 'requested_feed_mg_s'))):
-            return 'FAIL', 'The controller accepted a labelled lab change with no approval. This is the expected lab finding.'
+            return 'FAIL', (
+                f"The controller accepted a labelled lab change ({c['requested_feed_mg_s']:g} mg/s by {c['actor_id']}) "
+                f"with no approval. This is the expected lab finding."
+            )
         return 'UNVERIFIED', 'The lab action and command records do not establish a matching labelled lab change.'
     req, approval = events['dose_request']['payload'], events['dose_approval']['payload']
+    if (req['request_id'] == approval['request_id'] == c['request_id']
+            and approval['approval_id'] == c['approval_id']
+            and approval['approved_feed_mg_s'] != c['requested_feed_mg_s']):
+        return 'FAIL', (
+            f"Manipulated approved setting: supervisor {approval['approver_id']} approved {approval['approved_feed_mg_s']:g} mg/s, "
+            f"but executed command sent {c['requested_feed_mg_s']:g} mg/s (controller accepted {ack['accepted_feed_mg_s']:g} mg/s)."
+        )
     if (req['request_id'] != approval['request_id'] or req['request_id'] != c['request_id']
             or approval['approval_id'] != c['approval_id'] or req['actor_id'] == approval['approver_id']
             or any(req.get(key) != approval.get(key) for key in ('equipment_id', 'chemical', 'target'))
@@ -146,8 +214,11 @@ def evaluate_change(conn, run_id, change_id, now=None):
         outcome = 'UNVERIFIED', 'Conflicting or ambiguous records prevent verification of this action chain.'
     else:
         outcome = assess_action(events, deadline, now)
+    threat = _classify_action_threat(events, outcome[0], outcome[1], conflicts)
+    extra = {'threat': threat} if threat else None
     save(conn, ACTION_RULE, run_id, change_id, rows, outcome, deadline=deadline, conflicts=conflicts,
-         scope='Copied approval and controller response evidence. Delivery and water measurements are separate.')
+         scope='Copied approval and controller response evidence. Delivery and water measurements are separate.',
+         extra=extra)
 
 
 def step_observations(conn, run_id, first, last):
@@ -190,12 +261,26 @@ def evaluate_fault(conn, run_id, change_id, marker_row, markers, now):
     else:
         outcome = ('PENDING', 'Waiting for the fault observation window.') if now < deadline else (
             'UNVERIFIED', 'The fault observation window ended without enough corroborating records.')
+    threat = None
+    if outcome[0] == 'FAIL' and pump:
+        threat = _threat(
+            'THREAT-02', 'Equipment Delivery Failure (Stopped Pump)', 'CRITICAL',
+            'Plant Operations Supervisor & Controls Engineer', 5,
+            'Inspect dosing pump power/interlocks immediately; controller shows active feed while physical delivery dropped to 0 mg/s.',
+        )
+    elif outcome[0] == 'UNVERIFIED' and not pump:
+        threat = _threat(
+            'THREAT-03', 'Sensor Manipulation / Telemetry Disruption', 'HIGH',
+            'Instrumentation Lead & Shift Operator', 15,
+            'Sensor A telemetry stopped while Sensor B and plant continued; inspect sensor cable, power, and network tap.',
+        )
     save(conn, FAULT_RULE, run_id, change_id, rows, outcome, deadline=deadline, conflicts=conflicts,
-         scope='Labelled simulation fault and its bounded observation window.')
+         scope='Labelled simulation fault and its bounded observation window.',
+         extra={'threat': threat} if threat else None)
 
 
 def evaluate_unannounced_pump(conn, run_id, step):
-    """Detect a stopped pump with nonzero accepted feed even without a lab_action marker."""
+    """Detect a stopped pump or manipulated delivery vs accepted setting even without a lab_action marker."""
     fb_rows = evidence_rows(
         conn,
         "WHERE n.run_id=? AND n.source_id='plant-model' AND json_extract(n.event_json,'$.event_type')='plant_feedback' "
@@ -205,41 +290,113 @@ def evaluate_unannounced_pump(conn, run_id, step):
     if not fb_rows:
         return
     p = fb_rows[-1]['event']['payload']
-    if not (p['equipment_id'] == 'dosing-pump-1' and not p['pump_running']
-            and p['actual_delivery_mg_s'] == 0 and p.get('accepted_feed_mg_s', 0) > 0):
+    accepted = p.get('accepted_feed_mg_s', 0)
+    delivery = p['actual_delivery_mg_s']
+    flow = p['flow_l_s']
+    if p['equipment_id'] != 'dosing-pump-1' or accepted <= 0:
         return
-    announced = conn.execute(
-        "SELECT 1 FROM normalized_events WHERE run_id=? AND json_extract(event_json,'$.event_type')='lab_action' "
-        "AND json_extract(event_json,'$.payload.action')='stop-pump' "
-        "AND json_extract(event_json,'$.sim_step') < ? LIMIT 1",
-        (run_id, step),
-    ).fetchone()
-    if announced:
+    stopped_fault = (not p['pump_running']) and delivery == 0
+    tampered_delivery = p['pump_running'] and flow > 0 and abs(delivery - accepted) > 0.01
+    if not stopped_fault and not tampered_delivery:
         return
-    stopped_rows = evidence_rows(
+    if stopped_fault:
+        announced = conn.execute(
+            "SELECT 1 FROM normalized_events WHERE run_id=? AND json_extract(event_json,'$.event_type')='lab_action' "
+            "AND json_extract(event_json,'$.payload.action')='stop-pump' "
+            "AND json_extract(event_json,'$.sim_step') < ? LIMIT 1",
+            (run_id, step),
+        ).fetchone()
+        if announced:
+            return
+    bad_rows = evidence_rows(
         conn,
         "WHERE n.run_id=? AND n.source_id='plant-model' AND json_extract(n.event_json,'$.event_type')='plant_feedback' "
-        "AND json_extract(n.event_json,'$.payload.pump_running')=0 "
-        "AND json_extract(n.event_json,'$.payload.actual_delivery_mg_s')=0 "
         "AND json_extract(n.event_json,'$.payload.accepted_feed_mg_s')>0 "
+        "AND ((json_extract(n.event_json,'$.payload.pump_running')=0 AND json_extract(n.event_json,'$.payload.actual_delivery_mg_s')=0) "
+        "OR (json_extract(n.event_json,'$.payload.pump_running')=1 AND json_extract(n.event_json,'$.payload.flow_l_s')>0 "
+        "AND abs(json_extract(n.event_json,'$.payload.actual_delivery_mg_s') - json_extract(n.event_json,'$.payload.accepted_feed_mg_s')) > 0.01)) "
         "ORDER BY json_extract(n.event_json,'$.sim_step') ASC",
         (run_id,),
     )
-    if not stopped_rows:
+    if not bad_rows:
         return
-    first_step = int(stopped_rows[0]['event']['sim_step'])
-    last_step = int(stopped_rows[-1]['event']['sim_step'])
-    sample_rows = stopped_rows if len(stopped_rows) <= 10 else [stopped_rows[0], *stopped_rows[-9:]]
+    first_step = int(bad_rows[0]['event']['sim_step'])
+    last_step = int(bad_rows[-1]['event']['sim_step'])
+    sample_rows = bad_rows if len(bad_rows) <= 10 else [bad_rows[0], *bad_rows[-9:]]
     conflicts = conflict_receipts(conn, sample_rows)
+    span = f'step {first_step}' if first_step == last_step else f'steps {first_step}–{last_step}'
     if conflicts:
-        outcome = ('UNVERIFIED', 'Conflicting plant feedback prevents verification of the unannounced pump stop.')
+        outcome = ('UNVERIFIED', 'Conflicting plant feedback prevents verification of the unannounced pump/delivery discrepancy.')
+    elif stopped_fault:
+        outcome = ('FAIL', f"Unannounced pump stop detected ({span}, no lab marker): accepted setting {accepted:g} mg/s, actual delivery 0 mg/s.")
     else:
-        span = f'step {first_step}' if first_step == last_step else f'steps {first_step}–{last_step}'
-        outcome = ('FAIL', f"Unannounced pump stop detected ({span}, no lab marker): accepted setting {p['accepted_feed_mg_s']:g} mg/s, actual delivery 0 mg/s.")
+        outcome = ('FAIL', f"Equipment delivery tampering detected ({span}): accepted setting {accepted:g} mg/s, but actual pump delivery is {delivery:g} mg/s.")
+    threat = _threat(
+        'THREAT-02', 'Manipulation of Approved Equipment Settings', 'CRITICAL',
+        'Plant Operations Supervisor & Controls Engineer', 5,
+        'Pump actual chemical delivery disagrees with the controller-accepted setting. Inspect dosing pump drive, stroke rate, and PLC output registers.',
+    )
     save(conn, AUTO_PUMP_RULE, run_id, None, sample_rows, outcome, conflicts=conflicts,
          verdict_key='dosing-pump-1',
          scope='Independent plant-feedback check; does not rely on a lab_action marker.',
-         extra={'equipment_id': 'dosing-pump-1', 'first_step': first_step, 'last_step': last_step})
+         extra={'equipment_id': 'dosing-pump-1', 'first_step': first_step, 'last_step': last_step, 'threat': threat})
+
+
+def evaluate_concealed_change(conn, run_id, step):
+    """Detect an accepted_feed_mg_s change in plant_feedback with no matching authorization/acknowledgement trail."""
+    fb_rows = evidence_rows(
+        conn,
+        "WHERE n.run_id=? AND n.source_id='plant-model' AND json_extract(n.event_json,'$.event_type')='plant_feedback' "
+        "AND json_extract(n.event_json,'$.sim_step') IN (?,?) "
+        "ORDER BY json_extract(n.event_json,'$.sim_step') ASC",
+        (run_id, step - 1, step),
+    )
+    by_step = {int(r['event']['sim_step']): r for r in fb_rows}
+    if step not in by_step:
+        return
+    curr_row = by_step[step]
+    curr_payload = curr_row['event']['payload']
+    if 'accepted_feed_mg_s' not in curr_payload:
+        return
+    curr_feed = float(curr_payload['accepted_feed_mg_s'])
+    if step == 1:
+        prev_feed = float(BASELINE['accepted_feed_mg_s'])
+        prev_row = None
+    elif (step - 1) in by_step and 'accepted_feed_mg_s' in by_step[step - 1]['event']['payload']:
+        prev_row = by_step[step - 1]
+        prev_feed = float(prev_row['event']['payload']['accepted_feed_mg_s'])
+    else:
+        return
+    if abs(curr_feed - prev_feed) <= 0.01:
+        return
+    # If an acknowledgement or lab_unapproved_change record exists for this feed change, approval-response-v1 owns it.
+    has_trail = conn.execute(
+        "SELECT 1 FROM normalized_events WHERE run_id=? AND json_extract(event_json,'$.sim_step') <= ? "
+        "AND ((json_extract(event_json,'$.event_type')='acknowledgement' "
+        "      AND json_extract(event_json,'$.payload.accepted')=1 "
+        "      AND abs(json_extract(event_json,'$.payload.accepted_feed_mg_s') - ?) <= 0.01) "
+        "  OR (json_extract(event_json,'$.event_type')='lab_action' "
+        "      AND json_extract(event_json,'$.payload.action')='lab_unapproved_change')) LIMIT 1",
+        (run_id, step, curr_feed),
+    ).fetchone()
+    if has_trail:
+        return
+    sample_rows = [r for r in (prev_row, curr_row) if r is not None]
+    conflicts = conflict_receipts(conn, sample_rows)
+    outcome = (
+        ('UNVERIFIED', f'Conflicting plant feedback prevents verification of the concealed feed change at step {step}.')
+        if conflicts else
+        ('FAIL', f'Concealed activity detected at step {step}: accepted chlorine feed changed from {prev_feed:g} mg/s to {curr_feed:g} mg/s with no recorded request, approval, command, or acknowledgement trail.')
+    )
+    threat = _threat(
+        'THREAT-04', 'Concealed Activity (Missing Audit Trail)', 'CRITICAL',
+        'Forensic Investigator, Plant Manager & OT Security', 5,
+        'Equipment setting changed with zero authorization trail in the evidence vault. Freeze audit logs, inspect direct PLC/local HMI access, and identify who changed the setpoint.',
+    )
+    save(conn, CONCEALED_RULE, run_id, None, sample_rows, outcome, conflicts=conflicts,
+         verdict_key=f'step-{step}',
+         scope='Independent setting-continuity check; catches equipment setpoint changes whose authorization/audit trail was omitted or suppressed.',
+         extra={'sim_step': step, 'previous_feed_mg_s': prev_feed, 'observed_feed_mg_s': curr_feed, 'threat': threat})
 
 
 def evaluate_unannounced_sensor_gap(conn, run_id, step):
@@ -279,10 +436,15 @@ def evaluate_unannounced_sensor_gap(conn, run_id, step):
                   f'while plant-model and {peer} continued.')
         if conflicts:
             reason = f'Conflicting observations prevent verification of the {missing} gap (steps {first}–{last}).'
+        threat = _threat(
+            'THREAT-03', 'Sensor Manipulation / Silent Telemetry Dropout', 'HIGH',
+            'Instrumentation Lead & OT Security', 15,
+            f'{missing} stopped reporting for 10 consecutive steps while {peer} and plant continued. Inspect physical analyzer and telemetry path for tampering or disconnection.',
+        )
         save(conn, AUTO_SENSOR_RULE, run_id, None, window_rows, ('UNVERIFIED', reason), conflicts=conflicts,
              verdict_key=f'missing-{missing}',
              scope='Independent rolling ten-step sensor availability check; does not rely on a lab_action marker.',
-             extra={'missing_source': missing, 'peer_source': peer, 'first_step': first, 'last_step': last})
+             extra={'missing_source': missing, 'peer_source': peer, 'first_step': first, 'last_step': last, 'threat': threat})
 
 
 def evaluate_delayed_response(conn, run_id, change_id, now=None):
@@ -358,9 +520,16 @@ def evaluate_delayed_response(conn, run_id, change_id, now=None):
             outcome = ('FAIL', f'Water response deviated at step {k}: expected {exp_r:.4f} mg/L under the {delay}-step delay contract, observed {obs_r:.4f} mg/L.')
         else:
             outcome = ('PASS', f'Modeled water followed the {delay}-step delay and {int(round(frac * 100))}% per-step curve across steps {first}–{last} (max error {max_diff:.2e} mg/L).')
+    extra = {'anchor_step': anchor, 'first_step': first, 'last_step': last, 'delay_ticks': delay}
+    if outcome[0] == 'FAIL':
+        extra['threat'] = _threat(
+            'THREAT-02', 'Unexpected Process Response After Setting Change', 'CRITICAL',
+            'Process Engineer & OT Security', 5,
+            'Water chlorine response did not match the expected 4-step transport delay curve. Verify physical dosing delivery and model/telemetry integrity.',
+        )
     save(conn, DELAY_RULE, run_id, change_id, rows, outcome, deadline=deadline, conflicts=conflicts,
          scope='Contract water-response check (4-step transport delay + 20%/step curve). Separate from approval or safety claims.',
-         extra={'anchor_step': anchor, 'first_step': first, 'last_step': last, 'delay_ticks': delay})
+         extra=extra)
 
 
 def process_assurance(store, event):
@@ -380,6 +549,7 @@ def process_assurance(store, event):
             evaluate_change(conn, run_id, row['change_id'])
         if event['event_type'] == 'plant_feedback':
             evaluate_unannounced_pump(conn, run_id, step)
+            evaluate_concealed_change(conn, run_id, step)
             delay = int(BASELINE['response_delay_ticks'])
             for row in conn.execute(
                 "SELECT DISTINCT change_id FROM normalized_events WHERE run_id=? AND change_id IS NOT NULL "

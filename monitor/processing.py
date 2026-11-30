@@ -17,6 +17,37 @@ CONFLICTS = '''
 '''
 
 
+def _sensor_threat(status, conflicts):
+    if status == 'FAIL':
+        return {
+            'code': 'THREAT-03',
+            'name': 'Sensor Manipulation (Spoofed Reading)',
+            'severity': 'CRITICAL',
+            'escalation_target': 'Instrumentation Lead & OT Security',
+            'sla_minutes': 5,
+            'recommended_action': 'Compare Sensor A and Sensor B against manual grab-sample verification, isolate suspected sensor spoofing, and preserve raw receipts.',
+        }
+    if status == 'UNVERIFIED' and conflicts:
+        return {
+            'code': 'THREAT-03',
+            'name': 'Sensor Record Tampering (Identity Conflict)',
+            'severity': 'CRITICAL',
+            'escalation_target': 'OT Security & Forensic Investigator',
+            'sla_minutes': 5,
+            'recommended_action': 'Investigate duplicate source identity with conflicting payload; inspect both retained raw receipts.',
+        }
+    if status == 'UNVERIFIED':
+        return {
+            'code': 'THREAT-03',
+            'name': 'Sensor Disruption / Unreliable Telemetry',
+            'severity': 'HIGH',
+            'escalation_target': 'Instrumentation Lead & Shift Operator',
+            'sla_minutes': 15,
+            'recommended_action': 'Check sensor health/quality flags and verify analyzer calibration before trusting displayed readings.',
+        }
+    return None
+
+
 def recheck_conflicts(store, receipt_id=None):
     """Reevaluate stored observations implicated by new or historical conflicts."""
     query = 'SELECT DISTINCT original.event_json ' + CONFLICTS
@@ -105,10 +136,19 @@ def process_snapshot(store, event):
     usable = not ambiguous and not conflicts and plant['equipment_id'] == 'dosing-pump-1' and all(
         sample['equipment_id'] == 'contact-tank' and sample['quality'] == 'good' for sample in (a, b))
     residual = plant['modeled_residual_mg_l']
-    status = 'UNVERIFIED' if not usable else 'PASS' if all(abs(s['value'] - residual) <= 0.010000001 for s in (a, b)) else 'FAIL'
-    reason = ('Same-run, same-step A/B measurements match modeled water within ±0.01 mg/L.' if status == 'PASS' else
-              'At least one same-step sensor differs from modeled water by more than ±0.01 mg/L.' if status == 'FAIL' else
-              'Ambiguous/conflicting observations, unexpected equipment or non-good sample quality prevent verification.')
+    deviations = [
+        (name, s['value'], abs(s['value'] - residual))
+        for name, s in (('sensor-a', a), ('sensor-b', b))
+        if abs(s['value'] - residual) > 0.010000001
+    ]
+    status = 'UNVERIFIED' if not usable else 'PASS' if not deviations else 'FAIL'
+    if status == 'PASS':
+        reason = 'Same-run, same-step A/B measurements match modeled water within ±0.01 mg/L.'
+    elif status == 'FAIL':
+        detail = '; '.join(f'{name}: {val:.3f} mg/L vs modeled {residual:.3f} mg/L (Δ={diff:.3f} mg/L)' for name, val, diff in deviations)
+        reason = f'At least one same-step sensor differs from modeled water by more than ±0.01 mg/L ({detail}).'
+    else:
+        reason = 'Ambiguous/conflicting observations, unexpected equipment or non-good sample quality prevent verification.'
     references = [{'event_id': item['event_id'], 'source_id': item['source_id'], 'normalized_id': row['normalized_id'],
                    'receipt_id': row['first_receipt_id']} for group in grouped.values() for row, item in group] + conflicts
     evidence_id = f'{RULE}:{run_id}:{step}'
@@ -126,6 +166,9 @@ def process_snapshot(store, event):
                'urgency': 'attention' if status != 'PASS' else 'information',
                'confidence': 'insufficient' if status == 'UNVERIFIED' else 'supported',
                'status_history': history}
+    threat = _sensor_threat(status, conflicts)
+    if threat:
+        finding['threat'] = threat
     with conn:
         conn.execute('INSERT INTO linked_evidence VALUES (?,?,?,?,?,?) ON CONFLICT(evidence_id) DO UPDATE SET recorded_at_utc=excluded.recorded_at_utc,evidence_json=excluded.evidence_json',
                      (evidence_id, run_id, None, chosen[0][0]['first_receipt_id'], now, json.dumps(references)))

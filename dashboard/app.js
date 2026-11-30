@@ -1,14 +1,19 @@
 /* DoseProof Read-Only Evidence Operations Dashboard (Layer 8)
    Vanilla JS only — strict CSP safe, textContent/SVG DOM construction only, zero fake data.
-   Polls single atomic /api/summary endpoint every 2 seconds. */
+   Polls single atomic /api/summary endpoint every 2 seconds.
+   Investigator disposition & escalation notes remain local to the browser session and never alter SQLite evidence. */
 
 const $ = (id) => document.getElementById(id);
 const SVG_NS = "http://www.w3.org/2000/svg";
+const DISP_STORAGE_KEY = "doseproof_investigator_dispositions_v1";
 
 let busy = false;
 let selectedReceiptId = null;
+let selectedIncidentId = null;
 let changesSnapshot = "";
 let assuranceSnapshot = "";
+let currentIncidents = new Map();
+let lastSummaryData = null;
 
 const ACTION_LABEL = {
   dose_request: "Request",
@@ -22,8 +27,10 @@ const RULE_TITLE = {
   "approval-response-v1": "Approval & controller response",
   "lab-fault-response-v1": "Labelled simulation fault",
   "delayed-response-v1": "Delayed water response (4-step delay + 20%/step curve)",
-  "unannounced-pump-fault-v1": "Autonomous pump stop check",
+  "unannounced-pump-fault-v1": "Autonomous equipment delivery check",
   "unannounced-sensor-gap-v1": "Autonomous sensor gap check",
+  "concealed-change-v1": "Concealed activity check (missing audit trail)",
+  "sensor-model-consistency-v1": "Sensor vs modeled water consistency",
 };
 
 function el(tag, textValue, cls) {
@@ -53,6 +60,22 @@ async function apiGet(path) {
     throw new Error(data.reason || data.error || "Evidence API unavailable");
   }
   return data;
+}
+
+function loadDispositions() {
+  try {
+    return JSON.parse(sessionStorage.getItem(DISP_STORAGE_KEY) || "{}");
+  } catch (_ignored) {
+    return {};
+  }
+}
+
+function saveDispositions(map) {
+  try {
+    sessionStorage.setItem(DISP_STORAGE_KEY, JSON.stringify(map));
+  } catch (_ignored) {
+    // Session storage unavailable; keep in-memory behavior graceful.
+  }
 }
 
 function updateClock() {
@@ -89,6 +112,13 @@ function makeProofButton(receiptId, label) {
   const btn = el("button", label, "link-btn");
   btn.type = "button";
   btn.addEventListener("click", () => inspectReceipt(receiptId, true));
+  return btn;
+}
+
+function makeTriageButton(incidentId, label) {
+  const btn = el("button", label || "Triage / Escalate", "link-btn");
+  btn.type = "button";
+  btn.addEventListener("click", () => selectIncident(incidentId, true));
   return btn;
 }
 
@@ -190,6 +220,173 @@ async function inspectReceipt(receiptId, scrollToPanel) {
     summaryBox.replaceChildren(el("p", `Could not load receipt: ${err.message}`, "muted"));
     rawPre.textContent = err.message;
   }
+}
+
+/* --------------------------------------------------------------------------
+   Investigator Escalation & Disposition Workflow (Session-only, Read-Only API)
+   -------------------------------------------------------------------------- */
+function renderEscalationPanel(populateForm) {
+  const box = $("escalation-summary");
+  const timelineBox = $("disp-timeline");
+  box.replaceChildren();
+  timelineBox.replaceChildren();
+
+  const incident = selectedIncidentId ? currentIncidents.get(selectedIncidentId) : null;
+  if (!incident) {
+    box.append(el("p", "No active anomaly selected. When a threat or anomaly occurs, click Triage / Escalate on any alert card to inspect routing guidance and record an investigator disposition.", "muted"));
+    return;
+  }
+
+  const dispositions = loadDispositions();
+  const state = dispositions[incident.id] || {
+    status: "NEW",
+    investigator: "",
+    owner: incident.threat?.escalation_target || "Plant Operations Supervisor",
+    notes: "",
+    history: [],
+  };
+
+  const head = el("div", "", "finding-headline");
+  if (incident.threat) {
+    head.append(
+      el("span", `${incident.threat.code} · ${incident.threat.severity}`, "badge threat"),
+      el("span", incident.threat.name, "badge")
+    );
+  }
+  head.append(
+    el("span", incident.badge, "badge " + incident.badge),
+    el("span", `DISPOSITION: ${state.status}`, "badge disp-" + state.status)
+  );
+  box.append(head, el("p", incident.detail, "finding-reason"));
+
+  if (incident.threat) {
+    const route = el("div", "", "escalation-route");
+    route.append(
+      el("div", `Escalation Target: ${incident.threat.escalation_target} (Target SLA: ${incident.threat.sla_minutes} min)`, ""),
+      el("div", `Recommended Action: ${incident.threat.recommended_action}`, "muted")
+    );
+    box.append(route);
+  }
+
+  const grid = el("div", "", "kv-grid");
+  grid.append(
+    kvItem("Incident Key", incident.id),
+    kvItem("Run ID", incident.runId || "--"),
+    kvItem("Detection Rule", incident.ruleId || "source/validation"),
+    kvItem("Supporting Receipts", String((incident.receiptIds || []).length))
+  );
+  box.append(grid);
+
+  if (incident.receiptIds && incident.receiptIds.length) {
+    const links = el("div", "", "evidence-links");
+    incident.receiptIds.slice(0, 6).forEach((rid, idx) => {
+      links.append(makeProofButton(rid, idx === 0 ? "Primary receipt proof" : `Receipt #${idx + 1}`));
+    });
+    box.append(links);
+  }
+
+  if (populateForm) {
+    $("disp-status").value = state.status;
+    $("disp-investigator").value = state.investigator || "";
+    $("disp-owner").value = state.owner || incident.threat?.escalation_target || "";
+    $("disp-notes").value = state.notes || "";
+    $("disp-feedback").textContent = "Passive boundary preserved: triage notes stay in this investigator session and never modify immutable SQLite source receipts or send plant commands.";
+  }
+
+  if (state.history && state.history.length) {
+    timelineBox.append(el("div", `Disposition Audit Trail (${state.history.length})`, "trail-heading"));
+    for (const entry of state.history.slice().reverse()) {
+      const who = entry.investigator ? ` by ${entry.investigator}` : "";
+      const target = entry.owner ? ` → ${entry.owner}` : "";
+      const note = entry.notes ? ` — "${entry.notes}"` : "";
+      timelineBox.append(el("div", `${shortTime(entry.at_utc)} · ${entry.status}${who}${target}${note}`, "disp-entry"));
+    }
+  }
+}
+
+function selectIncident(incidentId, scrollToPanel) {
+  selectedIncidentId = incidentId;
+  renderEscalationPanel(true);
+  if (scrollToPanel) {
+    $("panel-escalation").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function recordDisposition(forcedStatus) {
+  const incident = selectedIncidentId ? currentIncidents.get(selectedIncidentId) : null;
+  if (!incident) {
+    $("disp-feedback").textContent = "Select an alert or anomaly first before recording a disposition.";
+    return;
+  }
+  const dispositions = loadDispositions();
+  const prev = dispositions[incident.id] || { history: [] };
+  const status = forcedStatus || $("disp-status").value;
+  const investigator = $("disp-investigator").value.trim() || "Investigator";
+  const owner = $("disp-owner").value.trim() || incident.threat?.escalation_target || "Plant Operations Supervisor";
+  const notes = $("disp-notes").value.trim() || (forcedStatus === "ESCALATED" ? "Escalated immediately via 1-click workflow." : "");
+  const nowUtc = new Date().toISOString();
+  const next = {
+    status,
+    investigator,
+    owner,
+    notes,
+    updated_at_utc: nowUtc,
+    history: [...(prev.history || []), { at_utc: nowUtc, status, investigator, owner, notes }],
+  };
+  dispositions[incident.id] = next;
+  saveDispositions(dispositions);
+  $("disp-status").value = status;
+  $("disp-feedback").textContent = `Saved disposition ${status} at ${shortTime(nowUtc)} (session triage record; SQLite evidence untouched).`;
+  renderEscalationPanel(false);
+  if (lastSummaryData) {
+    const latestFinding = lastSummaryData.findings[0] || null;
+    renderAlertsAndIssues(
+      lastSummaryData.sources,
+      latestFinding,
+      lastSummaryData.changes,
+      lastSummaryData.assurance,
+      lastSummaryData.errors,
+      lastSummaryData.simulation_paused,
+      lastSummaryData.pause_reason,
+      lastSummaryData.run_id
+    );
+  }
+}
+
+async function exportIncidentBrief() {
+  const incident = selectedIncidentId ? currentIncidents.get(selectedIncidentId) : null;
+  if (!incident) {
+    $("disp-feedback").textContent = "Select an incident first to export its forensic evidence brief.";
+    return;
+  }
+  $("disp-feedback").textContent = "Gathering immutable original receipts from SQLite for forensic export…";
+  const dispositions = loadDispositions();
+  const receipts = [];
+  for (const rid of (incident.receiptIds || []).slice(0, 10)) {
+    try {
+      receipts.push(await apiGet("/api/receipts/" + encodeURIComponent(rid)));
+    } catch (err) {
+      receipts.push({ receipt_id: rid, fetch_error: err.message });
+    }
+  }
+  const bundle = {
+    export_kind: "doseproof_investigator_incident_brief",
+    exported_at_utc: new Date().toISOString(),
+    passive_boundary_notice: "Generated from read-only DoseProof evidence API. Original SQLite receipts are immutable and no plant control commands were sent.",
+    incident,
+    disposition: dispositions[incident.id] || { status: "NEW", history: [] },
+    immutable_original_receipts: receipts,
+  };
+  const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `doseproof-incident-${(incident.threat?.code || "alert").toLowerCase()}-${Date.now()}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  $("disp-feedback").textContent = `Exported forensic brief (${receipts.length} immutable original receipt${receipts.length === 1 ? "" : "s"} included).`;
 }
 
 /* --------------------------------------------------------------------------
@@ -499,6 +696,9 @@ function renderFlowLanes(sourcesMap, finding, latestChangeActions, simulationPau
       el("span", `Confidence: ${finding.confidence}`, "badge"),
       el("span", `Urgency: ${finding.urgency}`, "badge")
     );
+    if (finding.threat) {
+      head.append(el("span", `${finding.threat.code} · ${finding.threat.severity}`, "badge threat"));
+    }
     const links = el("div", "", "evidence-links");
     for (const rec of finding.supporting_records || []) {
       links.append(makeProofButton(rec.receipt_id, `${rec.source_id} evidence`));
@@ -537,7 +737,11 @@ function appendStatusHistory(container, finding) {
   container.append(ul);
 }
 
-function renderChanges(changes) {
+function incidentKeyForFinding(runId, finding, fallbackIndex) {
+  return `${runId || "run"}:${finding.rule_id}:${finding.change_id || finding.missing_source || finding.sim_step || finding.equipment_id || fallbackIndex}`;
+}
+
+function renderChanges(changes, runId) {
   const snapshot = JSON.stringify(changes);
   if (snapshot === changesSnapshot) return;
   changesSnapshot = snapshot;
@@ -548,7 +752,7 @@ function renderChanges(changes) {
 
   const alertFindings = changes.filter((f) => f.status === "FAIL" || f.status === "UNVERIFIED");
   $("action-alerts").textContent = alertFindings.length
-    ? `Attention: ${alertFindings.map((f) => `${f.status} (${f.change_id}) — ${f.reason}`).join(" ")}`
+    ? `Attention: ${alertFindings.map((f) => `${f.threat ? f.threat.code + " · " : ""}${f.status} (${f.change_id}) — ${f.reason}`).join(" ")}`
     : "";
 
   if (!changes.length) {
@@ -563,9 +767,12 @@ function renderChanges(changes) {
     card.open = expanded.get(card.dataset.id) ?? index === 0;
 
     const summary = document.createElement("summary");
+    summary.append(el("span", finding.status, "badge " + finding.status));
+    if (finding.threat) {
+      summary.append(el("span", finding.threat.code, "badge threat"));
+    }
     summary.append(
-      el("span", finding.status, "badge " + finding.status),
-      el("span", `${RULE_TITLE[finding.rule_id] || finding.rule_id} · ${finding.change_id}`, "change-card-title")
+      el("span", `${finding.threat ? finding.threat.name : (RULE_TITLE[finding.rule_id] || finding.rule_id)} · ${finding.change_id}`, "change-card-title")
     );
 
     const body = el("div", "", "change-card-body");
@@ -573,6 +780,18 @@ function renderChanges(changes) {
       el("p", finding.reason, "finding-reason"),
       el("p", `${finding.scope} · Confidence: ${finding.confidence} · Urgency: ${finding.urgency}`, "fine-print")
     );
+
+    if (finding.threat) {
+      const route = el("div", "", "escalation-route");
+      route.append(
+        el("strong", `${finding.threat.code} (${finding.threat.severity}) → Escalate to: ${finding.threat.escalation_target} (SLA ${finding.threat.sla_minutes} min)`),
+        el("span", finding.threat.recommended_action, "muted")
+      );
+      const actRow = el("div", "", "alert-actions");
+      actRow.append(makeTriageButton(incidentKeyForFinding(runId, finding, index), "Open Escalation / Disposition"));
+      route.append(actRow);
+      body.append(route);
+    }
 
     if (finding.actions && finding.actions.length) {
       body.append(el("div", "Recorded action chain", "trail-heading"));
@@ -617,7 +836,7 @@ function renderChanges(changes) {
   });
 }
 
-function renderAssurance(assuranceItems) {
+function renderAssurance(assuranceItems, runId) {
   const snapshot = JSON.stringify(assuranceItems);
   if (snapshot === assuranceSnapshot) return;
   assuranceSnapshot = snapshot;
@@ -627,31 +846,43 @@ function renderAssurance(assuranceItems) {
   container.replaceChildren();
 
   if (!assuranceItems.length) {
-    container.append(el("p", "No autonomous fault or delayed-response findings for this run yet.", "muted"));
+    container.append(el("p", "No autonomous fault, concealed-activity, or delayed-response findings for this run yet.", "muted"));
     return;
   }
 
   assuranceItems.forEach((finding, index) => {
     const card = document.createElement("details");
-    const key = `${finding.rule_id}:${finding.change_id || finding.missing_source || finding.equipment_id || index}`;
+    const key = incidentKeyForFinding(runId, finding, index);
     card.className = "change-card " + (finding.status === "FAIL" ? "is-fail" : finding.status === "PASS" ? "is-pass" : "");
     card.dataset.id = key;
     card.open = expanded.get(key) ?? index === 0;
 
-    const label = finding.change_id
-      ? `${RULE_TITLE[finding.rule_id] || finding.rule_id} · ${finding.change_id}`
-      : (RULE_TITLE[finding.rule_id] || finding.rule_id);
+    const baseName = finding.threat ? finding.threat.name : (RULE_TITLE[finding.rule_id] || finding.rule_id);
+    const label = finding.change_id ? `${baseName} · ${finding.change_id}` : baseName;
     const summary = document.createElement("summary");
-    summary.append(
-      el("span", finding.status, "badge " + finding.status),
-      el("span", label, "change-card-title")
-    );
+    summary.append(el("span", finding.status, "badge " + finding.status));
+    if (finding.threat) {
+      summary.append(el("span", finding.threat.code, "badge threat"));
+    }
+    summary.append(el("span", label, "change-card-title"));
 
     const body = el("div", "", "change-card-body");
     body.append(
       el("p", finding.reason, "finding-reason"),
       el("p", `${finding.scope} · Confidence: ${finding.confidence} · Urgency: ${finding.urgency}`, "fine-print")
     );
+
+    if (finding.threat) {
+      const route = el("div", "", "escalation-route");
+      route.append(
+        el("strong", `${finding.threat.code} (${finding.threat.severity}) → Escalate to: ${finding.threat.escalation_target} (SLA ${finding.threat.sla_minutes} min)`),
+        el("span", finding.threat.recommended_action, "muted")
+      );
+      const actRow = el("div", "", "alert-actions");
+      actRow.append(makeTriageButton(key, "Open Escalation / Disposition"));
+      route.append(actRow);
+      body.append(route);
+    }
 
     appendStatusHistory(body, finding);
 
@@ -674,88 +905,153 @@ function renderAssurance(assuranceItems) {
 /* --------------------------------------------------------------------------
    Alerts, System Health, Events Table & Top Banner
    -------------------------------------------------------------------------- */
-function renderAlertsAndIssues(sources, finding, changes, assuranceItems, errors, simulationPaused, pauseReason) {
+function renderAlertsAndIssues(sources, finding, changes, assuranceItems, errors, simulationPaused, pauseReason, runId) {
   const criticalItems = [];
   const warningItems = [];
+  const nextIncidents = new Map();
+
+  const register = (item, isCritical) => {
+    nextIncidents.set(item.id, item);
+    if (isCritical) criticalItems.push(item);
+    else warningItems.push(item);
+  };
 
   if (simulationPaused) {
     warningItems.push({
+      id: `${runId || "run"}:paused`,
       title: "SIMULATION PAUSED",
       detail: pauseReason
         ? `${pauseReason}. Retained readings below are historical from before the pause.`
         : "Operator paused the simulation. No new ticks are expected until resumed.",
       badge: "paused",
-      receiptId: null,
+      receiptIds: [],
+      triageable: false,
     });
   } else {
     for (const s of sources) {
       if (s.state === "unavailable" || s.state === "clock_skew") {
-        criticalItems.push({
+        register({
+          id: `${runId || "run"}:source:${s.source_id}:${s.state}`,
+          runId,
+          ruleId: "source-freshness",
           title: `${s.source_id} is ${s.state.toUpperCase()}`,
           detail: s.age_seconds === null
             ? "No valid saved sample exists for this run."
             : `Last original sample is ${s.age_seconds.toFixed(1)}s old. Retained values are not fresh measurements.`,
           badge: s.state,
-          receiptId: s.receipt_id || null,
-        });
+          receiptIds: s.receipt_id ? [s.receipt_id] : [],
+          threat: {
+            code: "THREAT-03",
+            name: "Sensor / Telemetry Unavailability",
+            severity: "HIGH",
+            escalation_target: "Instrumentation Lead & Shift Operator",
+            sla_minutes: 10,
+            recommended_action: `Verify ${s.source_id} connectivity and physical power; do not rely on aged values.`,
+          },
+          triageable: true,
+        }, true);
       } else if (s.state === "stale" || s.state === "unreliable") {
-        warningItems.push({
+        register({
+          id: `${runId || "run"}:source:${s.source_id}:${s.state}`,
+          runId,
+          ruleId: "source-freshness",
           title: `${s.source_id} is ${s.state.toUpperCase()}`,
           detail: `Original sample age is ${s.age_seconds !== null ? s.age_seconds.toFixed(1) + "s" : "--"}; quality: ${s.sample?.payload?.quality || "n/a"}.`,
           badge: s.state,
-          receiptId: s.receipt_id || null,
-        });
+          receiptIds: s.receipt_id ? [s.receipt_id] : [],
+          threat: null,
+          triageable: true,
+        }, false);
       }
     }
   }
 
   if (finding && finding.status === "FAIL") {
-    criticalItems.push({
-      title: `Discrepancy at step ${finding.sim_step} (${finding.rule_id})`,
+    register({
+      id: incidentKeyForFinding(runId, finding, 0),
+      runId,
+      ruleId: finding.rule_id,
+      title: finding.threat ? `${finding.threat.code} · ${finding.threat.name}` : `Discrepancy at step ${finding.sim_step}`,
       detail: finding.reason,
       badge: "FAIL",
-      receiptId: finding.supporting_records?.[0]?.receipt_id || null,
-    });
+      threat: finding.threat || null,
+      receiptIds: (finding.supporting_records || []).map((r) => r.receipt_id).filter(Boolean),
+      triageable: true,
+    }, true);
   } else if (finding && (finding.status === "UNVERIFIED" || finding.status === "PENDING")) {
-    warningItems.push({
-      title: `${finding.status} at step ${finding.sim_step} (${finding.rule_id})`,
+    register({
+      id: incidentKeyForFinding(runId, finding, 0),
+      runId,
+      ruleId: finding.rule_id,
+      title: finding.threat ? `${finding.threat.code} · ${finding.threat.name}` : `${finding.status} at step ${finding.sim_step}`,
       detail: finding.reason,
       badge: finding.status,
-      receiptId: finding.supporting_records?.[0]?.receipt_id || null,
-    });
+      threat: finding.threat || null,
+      receiptIds: (finding.supporting_records || []).map((r) => r.receipt_id).filter(Boolean),
+      triageable: true,
+    }, false);
   }
 
-  for (const item of [...changes, ...assuranceItems]) {
-    if (item.status === "FAIL") {
-      criticalItems.push({
-        title: `${RULE_TITLE[item.rule_id] || item.rule_id}${item.change_id ? ` (${item.change_id})` : ""}`,
+  [...changes, ...assuranceItems].forEach((item, idx) => {
+    if (item.status === "FAIL" || item.status === "UNVERIFIED" || (item.status === "PENDING" && item.threat)) {
+      const id = incidentKeyForFinding(runId, item, idx);
+      register({
+        id,
+        runId,
+        ruleId: item.rule_id,
+        title: item.threat
+          ? `${item.threat.code} · ${item.threat.name}`
+          : `${RULE_TITLE[item.rule_id] || item.rule_id}${item.change_id ? ` (${item.change_id})` : ""}`,
         detail: item.reason,
-        badge: "FAIL",
-        receiptId: item.supporting_records?.[0]?.receipt_id || null,
-      });
-    } else if (item.status === "UNVERIFIED") {
-      warningItems.push({
-        title: `${RULE_TITLE[item.rule_id] || item.rule_id}${item.change_id ? ` (${item.change_id})` : ""}`,
-        detail: item.reason,
-        badge: "UNVERIFIED",
-        receiptId: item.supporting_records?.[0]?.receipt_id || null,
-      });
+        badge: item.status,
+        threat: item.threat || null,
+        receiptIds: (item.supporting_records || []).map((r) => r.receipt_id).filter(Boolean),
+        triageable: true,
+      }, item.status === "FAIL" || item.threat?.severity === "CRITICAL");
     }
-  }
+  });
 
   for (const err of errors) {
-    const entry = {
-      title: `Retained error: ${err.code}`,
+    const isConflict = err.code === "event_identity_conflict";
+    register({
+      id: `error:${err.error_id}`,
+      runId,
+      ruleId: err.code,
+      title: isConflict ? "THREAT-03 · Record Tampering (Identity Conflict)" : `Retained error: ${err.code}`,
       detail: `${err.message} (${shortTime(err.recorded_at_utc)})`,
-      badge: err.code === "event_identity_conflict" ? "FAIL" : "warn",
-      receiptId: err.receipt_id,
-    };
-    if (err.code === "event_identity_conflict") criticalItems.push(entry);
-    else warningItems.push(entry);
+      badge: isConflict ? "FAIL" : "warn",
+      threat: isConflict ? {
+        code: "THREAT-03",
+        name: "Attempted Overwrite / Conflicting Source Identity",
+        severity: "CRITICAL",
+        escalation_target: "OT Security & Forensic Investigator",
+        sla_minutes: 5,
+        recommended_action: "Original receipt was preserved and conflicting payload was isolated; inspect both raw receipts.",
+      } : null,
+      receiptIds: err.receipt_id ? [err.receipt_id] : [],
+      triageable: true,
+    }, isConflict);
+  }
+
+  currentIncidents = nextIncidents;
+  const dispositions = loadDispositions();
+  const triagedCount = [...currentIncidents.keys()].filter((id) => {
+    const st = dispositions[id]?.status;
+    return st && st !== "NEW";
+  }).length;
+
+  // Auto-select first critical/triageable incident when none is selected or run switched
+  if (!selectedIncidentId || !currentIncidents.has(selectedIncidentId)) {
+    const first = [...criticalItems, ...warningItems].find((x) => x.triageable);
+    selectedIncidentId = first ? first.id : null;
+    renderEscalationPanel(true);
+  } else {
+    renderEscalationPanel(false);
   }
 
   $("count-critical").textContent = String(criticalItems.length);
   $("count-warning").textContent = String(warningItems.length);
+  $("count-escalated").textContent = String(triagedCount);
   $("panel-alerts").classList.toggle("has-critical", criticalItems.length > 0);
 
   const list = $("alert-items");
@@ -764,8 +1060,8 @@ function renderAlertsAndIssues(sources, finding, changes, assuranceItems, errors
   if (!combined.length) {
     const okBox = el("div", "", "alert-item");
     okBox.append(
-      el("div", "No active discrepancies or validation errors", "alert-title"),
-      el("div", "All three sources are fresh and no retained validation, fault, or identity issues are recorded.", "alert-detail")
+      el("div", "No active threats, discrepancies, or validation errors", "alert-title"),
+      el("div", "All three sources are fresh and all approval, delayed-response, and audit-trail checks are clean.", "alert-detail")
     );
     list.append(okBox);
     return { criticalCount: 0, warningCount: 0 };
@@ -775,10 +1071,23 @@ function renderAlertsAndIssues(sources, finding, changes, assuranceItems, errors
     const card = el("div", "", "alert-item");
     const top = el("div", "", "alert-item-top");
     top.append(el("span", item.title, "alert-title"), el("span", item.badge, "badge " + item.badge));
-    card.append(top, el("div", item.detail, "alert-detail"));
-    if (item.receiptId) {
-      card.append(makeProofButton(item.receiptId, "Inspect original receipt"));
+    card.append(top);
+    const dispState = dispositions[item.id]?.status;
+    if (dispState && dispState !== "NEW") {
+      card.append(el("span", `DISPOSITION: ${dispState}`, "badge disp-" + dispState));
     }
+    card.append(el("div", item.detail, "alert-detail"));
+    if (item.threat) {
+      card.append(el("div", `Escalate → ${item.threat.escalation_target} (SLA ${item.threat.sla_minutes} min)`, "fine-print"));
+    }
+    const actions = el("div", "", "alert-actions");
+    if (item.triageable) {
+      actions.append(makeTriageButton(item.id, dispState && dispState !== "NEW" ? `Update (${dispState})` : "Triage / Escalate"));
+    }
+    if (item.receiptIds && item.receiptIds.length) {
+      actions.append(makeProofButton(item.receiptIds[0], "Inspect original receipt"));
+    }
+    if (actions.childNodes.length) card.append(actions);
     list.append(card);
   }
 
@@ -883,23 +1192,32 @@ function updateTopBanner(sources, finding, changes, assuranceItems, alertSummary
   const banner = $("alerts");
   const concerns = sources.filter((s) => s.state !== "fresh");
   const failedAssurance = [...changes, ...assuranceItems].find((f) => f.status === "FAIL");
+  const unverifiedThreat = [...changes, ...assuranceItems].find((f) => f.status === "UNVERIFIED" && f.threat);
 
   globalEl.className = "status-value";
   banner.className = "story-pill";
 
   if (finding && finding.status === "FAIL") {
-    globalEl.textContent = "DISCREPANCY (FAIL)";
+    globalEl.textContent = finding.threat ? `${finding.threat.code} · FAIL` : "DISCREPANCY (FAIL)";
     globalEl.classList.add("is-fail");
     banner.classList.add("is-fail");
-    banner.textContent = `Discrepancy at step ${finding.sim_step}: ${finding.reason}`;
+    banner.textContent = `${finding.threat ? finding.threat.name + " — " : ""}Step ${finding.sim_step}: ${finding.reason}`;
     return;
   }
 
   if (failedAssurance) {
-    globalEl.textContent = "ASSURANCE FAIL";
+    globalEl.textContent = failedAssurance.threat ? `${failedAssurance.threat.code} · FAIL` : "ASSURANCE FAIL";
     globalEl.classList.add("is-fail");
     banner.classList.add("is-fail");
-    banner.textContent = `${RULE_TITLE[failedAssurance.rule_id] || failedAssurance.rule_id}: ${failedAssurance.reason}`;
+    banner.textContent = `${failedAssurance.threat ? failedAssurance.threat.name : (RULE_TITLE[failedAssurance.rule_id] || failedAssurance.rule_id)}: ${failedAssurance.reason}`;
+    return;
+  }
+
+  if (unverifiedThreat) {
+    globalEl.textContent = `${unverifiedThreat.threat.code} · UNVERIFIED`;
+    globalEl.classList.add("is-warn");
+    banner.classList.add("is-warn");
+    banner.textContent = `${unverifiedThreat.threat.name}: ${unverifiedThreat.reason}`;
     return;
   }
 
@@ -968,8 +1286,7 @@ function updateChartsAndMetrics(series, sourcesMap, finding, simulationPaused) {
   resBadge.textContent = resState.toUpperCase();
   resBadge.className = "badge " + resState;
 
-  const legRes = $("legend-residual");
-  legRes.replaceChildren(
+  $("legend-residual").replaceChildren(
     makeLeg("dot-emerald", `A: ${latestA !== undefined ? latestA.toFixed(3) : "--"}`),
     makeLeg("dot-cyan", `B: ${latestB !== undefined ? latestB.toFixed(3) : "--"}`),
     makeLeg("dot-amber", `Model: ${latestModel !== undefined ? latestModel.toFixed(3) : "--"}`)
@@ -993,6 +1310,7 @@ function updateChartsAndMetrics(series, sourcesMap, finding, simulationPaused) {
   const lastDA = series.deltaA.length ? series.deltaA[series.deltaA.length - 1].value : null;
   const lastDB = series.deltaB.length ? series.deltaB[series.deltaB.length - 1].value : null;
   const maxD = lastDA !== null && lastDB !== null ? Math.max(lastDA, lastDB) : (lastDA ?? lastDB);
+  const peakD = Math.max(0.014, ...series.deltaA.map((p) => p.value), ...series.deltaB.map((p) => p.value));
   $("metric-delta").textContent = maxD !== null ? `${maxD.toFixed(4)} mg/L` : "-- mg/L";
   const deltaBadge = $("badge-delta");
   deltaBadge.textContent = finding ? finding.status : "WAITING";
@@ -1008,7 +1326,7 @@ function updateChartsAndMetrics(series, sourcesMap, finding, simulationPaused) {
       { color: "#34d399", points: series.deltaA, area: true },
       { color: "#38bdf8", points: series.deltaB },
     ],
-    { id: "delta", decimals: 3, minY: 0, maxY: Math.max(0.014, (maxD || 0) * 1.25), refLine: 0.01, ariaLabel: "Sensor deviation from model mg/L" }
+    { id: "delta", decimals: 3, minY: 0, maxY: Math.max(0.014, peakD * 1.15), refLine: 0.01, ariaLabel: "Sensor deviation from model mg/L" }
   );
   $("foot-delta-step").textContent = finding ? `Step ${finding.sim_step}` : "Step --";
 
@@ -1052,8 +1370,9 @@ function updateChartsAndMetrics(series, sourcesMap, finding, simulationPaused) {
   $("metric-delivery").textContent = latestDel !== undefined ? `${latestDel.toFixed(2)} mg/s` : "-- mg/s";
   const delBadge = $("badge-delivery");
   if (plantSrc?.sample) {
-    delBadge.textContent = latestDel > 0 ? "DELIVERING" : "ZERO DELIVERY";
-    delBadge.className = "badge " + (latestDel > 0 ? "fresh" : "FAIL");
+    const tampered = latestAcc > 0 && Math.abs(latestDel - latestAcc) > 0.01;
+    delBadge.textContent = latestDel <= 0 ? "ZERO DELIVERY" : tampered ? "MISMATCH" : "DELIVERING";
+    delBadge.className = "badge " + (latestDel > 0 && !tampered ? "fresh" : "FAIL");
   } else {
     delBadge.textContent = "WAITING";
     delBadge.className = "badge";
@@ -1086,6 +1405,7 @@ async function refresh() {
   busy = true;
   try {
     const data = await apiGet(buildSummaryUrl());
+    lastSummaryData = data;
     const runSelect = $("run");
     const previousRun = runSelect.value;
     runSelect.replaceChildren();
@@ -1109,8 +1429,8 @@ async function refresh() {
 
     updateChartsAndMetrics(series, sourcesMap, latestFinding, data.simulation_paused);
     renderFlowLanes(sourcesMap, latestFinding, series.latestChangeActions, data.simulation_paused);
-    renderChanges(data.changes);
-    renderAssurance(data.assurance);
+    renderChanges(data.changes, data.run_id);
+    renderAssurance(data.assurance, data.run_id);
     const alertSummary = renderAlertsAndIssues(
       data.sources,
       latestFinding,
@@ -1118,7 +1438,8 @@ async function refresh() {
       data.assurance,
       data.errors,
       data.simulation_paused,
-      data.pause_reason
+      data.pause_reason,
+      data.run_id
     );
     renderSystemHealth(data.health, sourcesMap, data.simulation_paused);
     renderEventsTable(data.events);
@@ -1151,7 +1472,12 @@ async function refresh() {
   }
 }
 
-$("run").addEventListener("change", refresh);
+$("run").addEventListener("change", () => {
+  selectedIncidentId = null;
+  changesSnapshot = "";
+  assuranceSnapshot = "";
+  refresh();
+});
 $("filter-source").addEventListener("change", refresh);
 $("filter-type").addEventListener("change", refresh);
 $("filter-change").addEventListener("input", refresh);
@@ -1161,6 +1487,12 @@ $("filter-clear").addEventListener("click", () => {
   $("filter-change").value = "";
   refresh();
 });
+$("disposition-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  recordDisposition();
+});
+$("btn-escalate-now").addEventListener("click", () => recordDisposition("ESCALATED"));
+$("btn-export-brief").addEventListener("click", exportIncidentBrief);
 
 updateClock();
 setInterval(updateClock, 1000);
