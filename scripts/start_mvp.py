@@ -22,6 +22,9 @@ def main(argv=None) -> int:
         print(f'Service entry not found: {entry}', file=sys.stderr)
         return 2
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+    os.chdir(ROOT)
+    if os.name == 'posix':
+        os.execve(sys.executable, [sys.executable, str(entry)], env)
     return subprocess.call([sys.executable, str(entry)], cwd=ROOT, env=env)
 
 

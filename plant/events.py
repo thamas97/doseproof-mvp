@@ -39,7 +39,14 @@ class EventFactory:
         with self._lock:
             seq = self._seq.get(source_id, 0)
             self._seq[source_id] = seq + 1
-        source_time = source_time or utc_now()
+        now = utc_now()
+        if source_time is None:
+            source_time = now
+            emitted_time = now
+        else:
+            emitted_time = now
+            if datetime.fromisoformat(emitted_time.replace("Z", "+00:00")) < datetime.fromisoformat(source_time.replace("Z", "+00:00")):
+                emitted_time = source_time
         return {
             "schema_version": SCHEMA_VERSION,
             "run_id": self.run_id,
@@ -48,7 +55,7 @@ class EventFactory:
             "source_seq": seq,
             "event_type": event_type,
             "source_timestamp_utc": source_time,
-            "emitted_at_utc": utc_now(),
+            "emitted_at_utc": emitted_time,
             "sim_step": sim_step,
             "change_id": change_id,
             "payload": payload,

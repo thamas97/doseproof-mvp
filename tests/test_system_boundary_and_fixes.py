@@ -135,6 +135,18 @@ def test_plant_skips_caught_up_spools_and_emits_pause_resume_heartbeats(tmp_path
             pub.close()
 
 
+def test_event_factory_never_emits_timestamp_before_source_time(monkeypatch):
+    import plant.events as plant_events
+    times = iter(['2026-11-30T14:54:55.759Z', '2026-11-30T14:54:55.757Z'])
+    monkeypatch.setattr(plant_events, 'utc_now', lambda: next(times))
+    factory = EventFactory('run-clock')
+    ev = factory.make('sensor-a', 'sensor_observation', 1, {'equipment_id': 'contact-tank', 'value': 1.0, 'unit': 'mg/L', 'quality': 'good'})
+    assert ev['source_timestamp_utc'] <= ev['emitted_at_utc']
+    # Also when caller passes explicit source_time ahead of a backward wall-clock step
+    ev2 = factory.make('sensor-a', 'sensor_observation', 2, {'equipment_id': 'contact-tank', 'value': 1.0, 'unit': 'mg/L', 'quality': 'good'}, source_time='2026-11-30T14:54:55.900Z')
+    assert ev2['emitted_at_utc'] >= ev2['source_timestamp_utc']
+
+
 # ---------------------------------------------------------------------------
 # Layers 2–3 fixes: Persistent collector writer & source_heartbeat validation
 # ---------------------------------------------------------------------------
