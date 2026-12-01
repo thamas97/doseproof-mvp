@@ -65,7 +65,27 @@ td:first-child,th:first-child{white-space:nowrap}
 .scroll{overflow:auto}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.5;background:#0c1c2e;padding:12px;border-radius:8px;max-height:320px;overflow:auto}
 .issue{border-bottom:1px solid #1e3a56;padding:8px 0;font-size:13px}
-footer{text-align:center;color:#9fb4c8;font-size:11px;padding:8px 16px 22px}
+footer{text-align:center;color:#9fb4c8;font-size:11px;padding:6px 16px 10px}
+.tabs{position:sticky;top:0;z-index:5;display:flex;gap:6px;padding:8px max(4vw,16px);background:#071422;border-bottom:1px solid #1e3a56}
+.tabs a{color:#b7c9d9;text-decoration:none;border:1px solid transparent;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}
+.tabs a.active{background:#12324a;color:#fff;border-color:#2a4d6e}
+.tab-dot{display:inline-block;margin-left:6px;background:#ff7b72;color:#2a0d12;border-radius:999px;padding:0 6px;font-size:10px}
+.tab-panel{display:none}
+.tab-panel.active{display:block;max-height:calc(100vh - 132px);overflow:hidden}
+#panel-logs .scroll,#panel-threats #alerts{max-height:calc(100vh - 250px);overflow:auto}
+.overview-grid{grid-template-columns:1.2fr .8fr}
+.presenter{display:flex;flex-wrap:wrap;gap:8px;margin:8px max(4vw,16px)}
+.presenter button{background:#12324a;color:#fff;border:1px solid #2a4d6e;border-radius:10px;padding:12px 14px;font-weight:750;min-width:160px}
+.presenter button:disabled{opacity:.45}
+.presenter button.danger{background:#6e2433}
+.just-flipped{animation:flash 1.2s ease}
+@keyframes flash{0%{outline:3px solid #ffd0d0}100%{outline:3px solid transparent}}
+.top{padding:10px max(4vw,16px)}
+h1{font-size:26px}
+.notice,.demo-note{padding:6px max(4vw,16px);font-size:13px}
+.kpi{min-height:0;padding:10px}
+.kpi strong{font-size:22px}
+@media(max-height:800px){#panel-assurance{overflow:auto}}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);border:0}
 @media(max-width:1100px){.kpis{grid-template-columns:repeat(2,1fr)}.layout,.layout-lower{grid-template-columns:1fr}.strip{grid-template-columns:1fr 1fr}}
 @media(max-width:640px){.top{flex-direction:column;align-items:stretch}.toolbar{justify-content:flex-start}.kpis,.strip{grid-template-columns:1fr 1fr}select{max-width:100%;min-width:0;width:100%}}

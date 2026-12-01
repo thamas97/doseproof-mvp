@@ -61,6 +61,8 @@ class Plant:
         self.desk_ready = threading.Event()
         self._demo_thread = None
         self.demo_message = ''
+        self.active_threat = None
+        self.triggered_at_utc = None
         run_dir = self.settings.evidence_dir / self.run_id
         self.events = EventFactory(self.run_id)
         self.publisher = Publisher(self.settings.collector_url, run_dir / "plant-source-records.jsonl")
@@ -225,6 +227,8 @@ class Plant:
             'delivery_factor': self.model.delivery_factor,
             'pump_running': self.model.pump_running,
             'demo_message': self.demo_message,
+            'active_threat': self.active_threat,
+            'triggered_at_utc': self.triggered_at_utc,
         }
 
     # --- run -------------------------------------------------------------------------------

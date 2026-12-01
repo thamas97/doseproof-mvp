@@ -159,9 +159,9 @@ def scenario_view(scenario, finding):
         'recommendations_only': True,
     }
     if not finding:
-        view.update(status='NOT_SEEN', severity='none', confidence=None, urgency=None,
-                    what_happened='No saved verdict for this check in the selected run.',
-                    change_id=None, sim_step=None, evidence=[])
+        view.update(status='MONITORING', severity='none', confidence=None, urgency=None,
+                    what_happened='Waiting for the first saved samples. This is not an alert.',
+                    change_id=None, sim_step=None, evidence=[], recorded_at_utc=None)
         return view
     view.update(
         status=finding.get('status'),
@@ -172,5 +172,6 @@ def scenario_view(scenario, finding):
         change_id=finding.get('change_id'),
         sim_step=finding.get('sim_step'),
         evidence=finding.get('supporting_records') or [],
+        recorded_at_utc=finding.get('recorded_at_utc'),
     )
     return view

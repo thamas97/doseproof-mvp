@@ -1,11 +1,14 @@
 """Threat demonstrations and the incident report."""
 import json
 
+import pytest
+
 from monitor.api_app import create_app as api_app
 from monitor.collector_app import create_app as collector_app
 from monitor.incident_report import build_incident, render_html, render_markdown
 from plant.config import ServiceSettings
 from plant.app import Plant
+from plant.desk import DeskError
 from plant.desk_users import USERS
 from plant.events import EventFactory, plant_feedback, sensor_observation
 from plant.model import PlantModel
@@ -62,7 +65,7 @@ def test_delivery_and_concealed_setting_fail_on_saved_feedback(tmp_path):
     halved = plant_feedback(factory, model.step())
     api = post_all(tmp_path / 'half', [halved])
     assert status(api, 'delivery-discrepancy-v1')['status'] == 'FAIL'
-    assert status(api, 'concealed-setting-v1')['status'] == 'NOT_SEEN'
+    assert status(api, 'concealed-setting-v1')['status'] == 'PASS'
     model = PlantModel(load_baseline())
     model.set_accepted_feed(30)
     hidden = plant_feedback(factory, model.step())
@@ -72,7 +75,7 @@ def test_delivery_and_concealed_setting_fail_on_saved_feedback(tmp_path):
     assert concealed['status'] == 'FAIL'
     assert '30' in concealed['what_happened']
     assert concealed['severity'] == 'high'
-    assert status(api, 'unauthorized-command-v1')['status'] == 'NOT_SEEN'
+    assert status(api, 'unauthorized-command-v1')['status'] == 'PASS'
 
 
 def test_spoofed_sensor_fails_the_consistency_check(tmp_path):
@@ -139,6 +142,72 @@ def test_spoof_and_conceal_are_labelled_and_reset_clears_them(tmp_path):
         assert plant.sensor_a.spoof_mg_l is None
         assert plant.model.accepted_feed_mg_s == 15
         assert plant.paused is True
+    finally:
+        plant.publisher.close()
+        for publisher in plant.replay_publishers:
+            publisher.close()
+
+
+def _baseline(run):
+    baseline = load_baseline()
+    model = PlantModel(baseline)
+    factory = EventFactory(run)
+    state = model.step()
+    return factory, [
+        plant_feedback(factory, state),
+        sensor_observation(factory, SensorAdapter(baseline.sensor_a).sample(state.modeled_residual_mg_l, state.sim_step)),
+        sensor_observation(factory, SensorAdapter(baseline.sensor_b).sample(state.modeled_residual_mg_l, state.sim_step)),
+    ]
+
+
+def test_baseline_has_no_failing_threat(tmp_path):
+    _factory, events = _baseline('run-clean')
+    api = post_all(tmp_path, events)
+    scenarios = api.get('/api/threats').json['scenarios']
+    threats = [item for item in scenarios if item['id'].startswith('THREAT')]
+    assert [item['status'] for item in threats] == ['PASS', 'PASS', 'PASS', 'PASS']
+    assert all(item['status'] != 'FAIL' for item in scenarios)
+
+
+def test_each_trigger_fails_only_its_own_check(tmp_path):
+    factory, events = _baseline('run-only-01')
+    change = 'chg-only'
+    events += [
+        factory.make('operator-desk', 'lab_action', 1, {
+            'actor_id': 'tranos', 'equipment_id': 'dosing-pump-1', 'action': 'lab_unapproved_change',
+            'reason': 'only threat 1', 'approved': False,
+        }, change_id=change),
+        factory.make('operator-desk', 'command', 1, {
+            'command_id': 'cmd-only', 'request_id': None, 'approval_id': None, 'actor_id': 'tranos',
+            'equipment_id': 'dosing-pump-1', 'requested_feed_mg_s': 20, 'lab_unapproved': True,
+        }, change_id=change),
+        factory.make('controller', 'acknowledgement', 1, {
+            'command_id': 'cmd-only', 'accepted': True, 'accepted_feed_mg_s': 20,
+            'reason': 'Accepted without approval.',
+        }, change_id=change),
+    ]
+    api = post_all(tmp_path / 't1', events)
+    failed = [item['id'] for item in api.get('/api/threats').json['scenarios'] if item['status'] == 'FAIL']
+    assert failed == ['THREAT-01']
+
+
+def test_triggers_cannot_overlap_and_reset_clears_the_lock(tmp_path):
+    from plant.demo import DEMO_ACTIONS, _reset_baseline, start_demo
+    assert 'demo_four' not in DEMO_ACTIONS
+    settings = ServiceSettings('127.0.0.1', 0, 0, 0, 'http://127.0.0.1:9/none', tmp_path / 'evidence')
+    plant = Plant('run-lock', settings=settings)
+    try:
+        plant.active_threat = 'THREAT-01'
+        with pytest.raises(DeskError):
+            start_demo(plant, USERS['tranos'], 'demo_spoof')
+        plant.sensor_a.spoof_mg_l = 5
+        plant.model.delivery_factor = 0.5
+        _reset_baseline(plant)
+        assert plant.active_threat is None
+        assert plant.sensor_a.spoof_mg_l is None
+        assert plant.model.delivery_factor == 1
+        assert plant.paused is False
+        assert plant.run_id != 'run-lock'
     finally:
         plant.publisher.close()
         for publisher in plant.replay_publishers:

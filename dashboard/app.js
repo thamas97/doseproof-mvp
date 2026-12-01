@@ -212,10 +212,24 @@ function renderThreatBoard(payload) {
   const scenarios = payload.scenarios || [];
   $('kpis').replaceChildren();
   const colors = {FAIL:'#8a2b3b', PASS:'#0f6e56', PENDING:'#1d4e89', UNVERIFIED:'#8a4b16', NOT_SEEN:'#1d3b5a'};
+  window.__prevStatus = window.__prevStatus || {};
+  window.__detected = window.__detected || {};
   for (const item of scenarios) {
-    const card = kpi(item.id, item.status, item.title, colors[item.status] || '#1d3b5a', item.status === 'PASS' ? 'check' : 'alert');
+    const card = kpi(item.id, item.status === 'MONITORING' ? 'Monitoring' : item.status, item.title, colors[item.status] || '#1d3b5a', item.status === 'PASS' ? 'check' : 'alert');
+    if (window.__prevStatus[item.id] && window.__prevStatus[item.id] !== item.status) card.classList.add('just-flipped');
+    if (item.status === 'FAIL' && window.__armedAt && window.__armedAt[item.id] && !window.__detected[item.id]) {
+      window.__detected[item.id] = {
+        clock: new Date().toLocaleTimeString(),
+        step: item.sim_step,
+        seconds: ((Date.now() - window.__armedAt[item.id]) / 1000).toFixed(1),
+      };
+    }
+    window.__prevStatus[item.id] = item.status;
     $('kpis').append(card);
   }
+  const dot = $('threat-dot');
+  const failed = scenarios.some(item => item.status === 'FAIL');
+  if (dot) dot.hidden = !(failed && window.__tab !== 'threats');
   const links = $('report-links');
   links.replaceChildren(text('span', 'Incident report:', 'muted'));
   for (const [label, path] of [['JSON', '/api/report.json'], ['Markdown', '/api/report.md'], ['Print view', '/api/report.html']]) {
@@ -245,7 +259,7 @@ function renderThreatBoard(payload) {
 }
 function renderAlerts(scenarios) {
   const host = $('alerts');
-  const items = scenarios.filter(item => item.status === 'FAIL' || item.status === 'UNVERIFIED' || item.status === 'PENDING');
+  const items = scenarios.filter(item => item.status === 'FAIL');
   $('alert-count').textContent = items.length ? String(items.length) : 'None';
   host.replaceChildren();
   if (!items.length) {
@@ -258,6 +272,8 @@ function renderAlerts(scenarios) {
     row.append(text('span', item.id, 'badge'), text('span', item.status, 'badge ' + item.status), text('span', item.severity, 'badge sev-' + (item.severity === 'high' ? 'High' : item.severity === 'medium' ? 'Medium' : 'Low')));
     box.append(row, text('p', item.title), text('p', item.what_happened));
     box.append(text('p', `Urgency: ${item.urgency || 'not recorded'} · Confidence: ${item.confidence || 'not recorded'}`, 'muted'));
+    const mark = (window.__detected || {})[item.id];
+    if (mark) box.append(text('p', `Detected at ${mark.clock} / step ${mark.step}. ${mark.seconds} seconds after the button.`, 'detected'));
     const details = el('details', 'finding-open');
     if (index === 0) details.open = true;
     details.append(text('summary', 'Immediate fix'));
@@ -479,7 +495,103 @@ async function refresh() {
     $('alerts').textContent = 'Evidence API unavailable. Existing values may be old; displayed ages are no longer updating. ' + e.message;
   } finally { busy = false; }
 }
+const TAB_IDS = ['overview', 'threats', 'assurance', 'logs'];
+function showTab(name) {
+  if (!TAB_IDS.includes(name)) name = 'overview';
+  window.__tab = name;
+  for (const id of TAB_IDS) {
+    const panel = $('panel-' + id);
+    if (panel) panel.classList.toggle('active', id === name);
+    const link = document.querySelector('.tabs a[data-tab="' + id + '"]');
+    if (link) link.classList.toggle('active', id === name);
+  }
+  if (name === 'threats' && $('threat-dot')) $('threat-dot').hidden = true;
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+}
+function renderPresenter(status) {
+  const host = $('presenter');
+  if (!host) return;
+  host.replaceChildren();
+  if (!status || !status.signed_in) {
+    host.append(text('p', 'Sign in on the operator desk as tranos to enable these buttons. Viewers can watch this tab without triggering a scenario.', 'muted'));
+    const link = document.createElement('a');
+    link.href = '/operator/';
+    link.textContent = 'Open the operator desk';
+    host.append(link);
+    return;
+  }
+  const locked = status.active_threat;
+  const buttons = [
+    ['demo_unauthorized', 'THREAT-01 Unauthorized command'],
+    ['demo_delivery', 'THREAT-02 Cut delivery in half'],
+    ['demo_spoof', 'THREAT-03 Spoof Sensor A'],
+    ['demo_conceal', 'THREAT-04 Conceal a setting'],
+  ];
+  for (const [action, label] of buttons) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.disabled = Boolean(locked);
+    button.addEventListener('click', () => triggerDemo(status, action, label.slice(0, 9)));
+    host.append(button);
+  }
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'danger';
+  reset.textContent = 'Reset to baseline';
+  reset.addEventListener('click', () => triggerDemo(status, 'demo_reset', null));
+  host.append(reset);
+  const control = document.createElement('button');
+  control.type = 'button';
+  control.textContent = 'Approved control case';
+  control.disabled = Boolean(locked);
+  control.addEventListener('click', () => triggerDemo(status, 'demo_control', 'CONTROL'));
+  host.append(control);
+  if (status.demo_message) host.append(text('p', status.demo_message, 'muted'));
+  if (locked) host.append(text('p', locked + ' is active. Reset to baseline before the next threat.', 'muted'));
+}
+async function triggerDemo(status, action, scenarioId) {
+  if (scenarioId) {
+    window.__armedAt = window.__armedAt || {};
+    window.__detected = window.__detected || {};
+    delete window.__detected[scenarioId];
+    window.__armedAt[scenarioId] = Date.now();
+  }
+  const response = await fetch('/operator/demo-trigger', {
+    method: 'POST', credentials: 'same-origin',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({csrf: status.csrf, run_id: status.run_id || '', action}),
+  });
+  const body = await response.json();
+  if (!response.ok) {
+    $('alerts').textContent = body.error || 'Trigger was refused.';
+    return;
+  }
+  if (action === 'demo_reset' || action === 'demo_control') {
+    window.__armedAt = {};
+    window.__detected = {};
+  }
+  refresh();
+}
+document.querySelectorAll('.tabs a').forEach(link => {
+  link.addEventListener('click', event => {
+    event.preventDefault();
+    showTab(link.dataset.tab);
+  });
+});
+window.addEventListener('hashchange', () => showTab(location.hash.slice(1)));
+showTab(location.hash.slice(1) || 'overview');
 $('run').addEventListener('change', () => { $('change').value = ''; refresh(); });
 $('change').addEventListener('change', refresh);
+async function refreshPresenter() {
+  try {
+    const response = await fetch('/operator/demo-status', {credentials: 'same-origin', cache: 'no-store'});
+    renderPresenter(await response.json());
+  } catch (e) {
+    renderPresenter({signed_in: false});
+  }
+}
 refresh();
-setInterval(refresh, 2000);
+refreshPresenter();
+setInterval(refresh, 800);
+setInterval(refreshPresenter, 800);

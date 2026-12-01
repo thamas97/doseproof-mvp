@@ -554,7 +554,16 @@ def _unauthorized_command(store, run_id, loaded):
             continue
         hits.append((command, acks[0]))
         refs.extend((_ref(command), _ref(acks[0])))
+    plants = _of_type(loaded, 'plant_feedback')
     if not hits:
+        if not plants:
+            return
+        latest = max(plants, key=lambda item: item['event']['sim_step'])
+        _save_simple(
+            store, f'{UNAUTHORIZED_RULE}:{run_id}', run_id, None, UNAUTHORIZED_RULE, 'PASS',
+            'No dosing command has been accepted without a separate approval in this run.',
+            [_ref(latest)], latest['event']['sim_step'],
+        )
         return
     feed = hits[-1][0]['event']['payload'].get('requested_feed_mg_s')
     _save_simple(
@@ -569,6 +578,7 @@ def _unauthorized_command(store, run_id, loaded):
 
 def _delivery_discrepancy(store, run_id, loaded):
     mismatches = []
+    matched = None
     for item in _of_type(loaded, 'plant_feedback'):
         payload = item['event']['payload']
         accepted = payload.get('accepted_feed_mg_s')
@@ -577,7 +587,16 @@ def _delivery_discrepancy(store, run_id, loaded):
             continue
         if abs(float(delivery) - float(accepted)) > FEED_TOLERANCE:
             mismatches.append(item)
+        else:
+            matched = item
     if not mismatches:
+        if matched is None:
+            return
+        _save_simple(
+            store, f'{DELIVERY_RULE}:{run_id}', run_id, None, DELIVERY_RULE, 'PASS',
+            'Accepted feed and actual delivery agree on the saved plant feedback.',
+            [_ref(matched)], matched['event']['sim_step'],
+        )
         return
     latest = max(mismatches, key=lambda item: item['event']['sim_step'])
     payload = latest['event']['payload']
@@ -608,7 +627,16 @@ def _concealed_setting(store, run_id, loaded):
         if any(abs(float(feed) - known) <= FEED_TOLERANCE for known in explained):
             continue
         unexplained.append(item)
+    plants = _of_type(loaded, 'plant_feedback')
     if not unexplained:
+        if not plants:
+            return
+        latest = max(plants, key=lambda item: item['event']['sim_step'])
+        _save_simple(
+            store, f'{CONCEALED_RULE}:{run_id}', run_id, None, CONCEALED_RULE, 'PASS',
+            'Every accepted feed in plant feedback is the baseline or has a command or acknowledgement.',
+            [_ref(latest)], latest['event']['sim_step'],
+        )
         return
     latest = max(unexplained, key=lambda item: item['event']['sim_step'])
     feed = latest['event']['payload']['accepted_feed_mg_s']

@@ -19,8 +19,15 @@ DEMO_ACTIONS = {
     'demo_delivery': 'delivery',
     'demo_spoof': 'spoof',
     'demo_conceal': 'conceal',
-    'demo_four': 'four',
+    'demo_reset': 'reset',
     'demo_control': 'control',
+}
+THREAT_NAME = {
+    'unauthorized': 'THREAT-01',
+    'delivery': 'THREAT-02',
+    'spoof': 'THREAT-03',
+    'conceal': 'THREAT-04',
+    'control': 'CONTROL',
 }
 
 
@@ -28,37 +35,35 @@ def start_demo(plant, user, action: str) -> str:
     mode = DEMO_ACTIONS[action]
     if plant._demo_thread is not None and plant._demo_thread.is_alive():
         raise DeskError('A demonstration is already running. Wait for it to finish.')
+    if mode != 'reset' and plant.active_threat:
+        raise DeskError(f'{plant.active_threat} is active. Reset to baseline before another trigger.')
+    if mode != 'reset':
+        plant.active_threat = THREAT_NAME[mode]
+        plant.triggered_at_utc = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
     plant.demo_message = f'Starting {mode}.'
     plant._demo_thread = threading.Thread(
         target=_worker, args=(plant, user, mode), name='threat-demo', daemon=True)
     plant._demo_thread.start()
     return {
-        'unauthorized': 'THREAT-01 started. The unapproved 20 mg/s command should fail the unauthorized-command check.',
-        'delivery': 'THREAT-02 started. Delivery will be half the accepted feed on the next ticks.',
+        'unauthorized': 'THREAT-01 started. The unapproved 20 mg/s command should fail its own check.',
+        'delivery': 'THREAT-02 started. Delivery will be half the accepted feed on the next tick.',
         'spoof': 'THREAT-03 started. Sensor A will report 5.00 mg/L.',
         'conceal': 'THREAT-04 started. Accepted feed will move to 30 mg/s with no command.',
-        'four': 'All four threat demonstrations started on a fresh run. Watch the evidence desk.',
-        'control': 'Approved control case started on a fresh paused run. The check stays PENDING until step 8.',
+        'reset': 'Resetting to a new baseline run. The previous run stays in the list.',
+        'control': 'Approved control case started on a fresh run. It stays quiet until step 8.',
     }[mode]
 
 
 def _worker(plant, user, mode: str) -> None:
     try:
-        if mode == 'four':
-            _on_loop(plant, lambda: plant._reset_run())
-            _unauthorized(plant, user)
-            _on_loop(plant, lambda: _resume(plant))
-            time.sleep(2)
-            _on_loop(plant, lambda: _arm_delivery(plant, user))
-            time.sleep(2)
-            _on_loop(plant, lambda: _arm_spoof(plant, user))
-            time.sleep(2)
-            _on_loop(plant, lambda: _arm_conceal(plant, user))
-            plant.demo_message = f'Four threats are on run {plant.run_id}.'
+        if mode == 'reset':
+            _on_loop(plant, lambda: _reset_baseline(plant))
+            plant.demo_message = f'Baseline is running on {plant.run_id}.'
         elif mode == 'control':
-            _on_loop(plant, lambda: plant._reset_run())
+            _on_loop(plant, lambda: _reset_baseline(plant, resume=False))
             _approved(plant)
             _on_loop(plant, lambda: _resume(plant))
+            plant.active_threat = None
             plant.demo_message = f'Approved control is running on {plant.run_id}.'
         elif mode == 'unauthorized':
             _unauthorized(plant, user)
@@ -67,10 +72,18 @@ def _worker(plant, user, mode: str) -> None:
         else:
             _on_loop(plant, lambda: _ACTIONS[mode](plant, user))
             _on_loop(plant, lambda: _resume(plant))
-            plant.demo_message = f'THREAT demonstration {mode} is armed.'
+            plant.demo_message = f'{THREAT_NAME[mode]} is armed.'
     except Exception as exc:
         log.exception('Threat demonstration failed')
+        plant.active_threat = None
         plant.demo_message = f'Demonstration failed: {exc}'
+
+
+def _reset_baseline(plant, resume=True) -> None:
+    plant._reset_run()
+    plant.active_threat = None
+    plant.triggered_at_utc = None
+    plant.paused = not resume
 
 
 def _on_loop(plant, fn):

@@ -13,7 +13,7 @@ import os
 import secrets
 from typing import Callable
 
-from flask import Flask, abort, redirect, render_template_string, request, session, url_for
+from flask import Flask, abort, jsonify, redirect, render_template_string, request, session, url_for
 
 from plant.desk import Desk, DeskError
 from plant.desk_users import USERS, authenticate, demo_login_hint
@@ -66,15 +66,10 @@ HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
 <p class="muted">Sensor A is {{ 'suppressed' if scenario.sensor_a_suppressed else 'sampling' }}{% if scenario.sensor_a_spoof is not none %}, spoofed at {{ scenario.sensor_a_spoof }} mg/L{% endif %}.
 Delivery factor {{ scenario.delivery_factor }}. These buttons change only the simulation.
 {% if scenario.demo_message %}{{ scenario.demo_message }}{% endif %}</p>
-<h3>Threat demonstration</h3>
+<p class="muted">Trigger one threat at a time from the evidence desk, Threats tab, while this operator session is signed in.</p>
 <form method="post" action="{{ url_for('control_run') }}">
  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ run[0] }}">
- <button name="action" value="demo_four">Run four threats</button>
- <button name="action" value="demo_unauthorized">THREAT-01 Unauthorized command</button>
- <button name="action" value="demo_delivery">THREAT-02 Cut delivery in half</button>
- <button name="action" value="demo_spoof">THREAT-03 Spoof Sensor A</button>
- <button name="action" value="demo_conceal">THREAT-04 Conceal a setting</button>
- <button name="action" value="demo_control">Approved control case</button>
+ <button name="action" value="demo_reset">Reset to baseline</button>
 </form>
 <form method="post" action="{{ url_for('control_run') }}">
  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ run[0] }}">
@@ -203,6 +198,35 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
         if control is None:
             abort(404)
         return act(lambda u: control(u, request.form.get('action', ''), request.form.get('run_id')))
+
+    @app.get('/demo-status')
+    def demo_status():
+        user = current_user()
+        info = scenario_state() if scenario_state else {}
+        run = run_state() if run_state else (None, None)
+        if user is None or user.role != 'operator':
+            return jsonify(signed_in=False, run_id=run[0])
+        return jsonify(
+            signed_in=True, role=user.role, user_id=user.user_id, run_id=run[0], csrf=csrf_token(),
+            active_threat=info.get('active_threat'), triggered_at_utc=info.get('triggered_at_utc'),
+            demo_message=info.get('demo_message') or '',
+        )
+
+    @app.post('/demo-trigger')
+    def demo_trigger():
+        if control is None:
+            abort(404)
+        user = current_user()
+        if user is None or user.role != 'operator':
+            return jsonify(ok=False, error='sign_in_required'), 401
+        try:
+            message = control(user, request.form.get('action', ''), request.form.get('run_id'))
+        except DeskError as exc:
+            return jsonify(ok=False, error=str(exc)), 409
+        info = scenario_state() if scenario_state else {}
+        run = run_state() if run_state else (None, None)
+        return jsonify(ok=True, message=message, run_id=run[0], active_threat=info.get('active_threat'),
+                       triggered_at_utc=info.get('triggered_at_utc'))
 
     @app.post('/simulation/lab-unapproved')
     def execute_lab():
