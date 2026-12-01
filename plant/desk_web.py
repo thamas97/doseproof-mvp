@@ -21,11 +21,14 @@ from plant.desk_users import USERS, authenticate, demo_login_hint
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>DoseProof operator desk</title>
 <style>
- body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:24px;max-width:1100px;color:#1d2733}
- .banner{background:#fff4d6;border:1px solid #e0b84f;padding:8px 12px;margin-bottom:16px}
- table{border-collapse:collapse;width:100%;margin:12px 0} td,th{border:1px solid #ccd3db;padding:6px 8px;text-align:left;font-size:14px}
- th{background:#eef2f6} .msg{padding:8px 12px;margin:10px 0}.ok{background:#e3f4e6}.err{background:#fde4e4}
- form.inline{display:inline} button{padding:4px 10px} .muted{color:#5d6b7a;font-size:13px}
+ body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0 auto;padding:24px;max-width:1100px;background:#071422;color:#e7f0f7}
+ a{color:#9fd0ff} h2,h3{color:#e7f0f7}
+ .banner{background:#12324a;border:1px solid #1e4e73;color:#d7ecff;padding:8px 12px;margin-bottom:16px;border-radius:10px}
+ table{border-collapse:collapse;width:100%;margin:12px 0} td,th{border:1px solid #1e3a56;padding:6px 8px;text-align:left;font-size:14px}
+ th{background:#12283d} .msg{padding:8px 12px;margin:10px 0;border-radius:8px}.ok{background:#123d32;color:#b8f3d8}.err{background:#4a2430;color:#ffd0d0}
+ form.inline{display:inline} button{padding:6px 10px;background:#1d4e89;color:#fff;border:0;border-radius:8px}
+ input,select{background:#0c1c2e;color:#e7f0f7;border:1px solid #2a4d6e;border-radius:8px;padding:6px}
+ .muted{color:#b7c9d9;font-size:13px}
 </style></head><body>
 <div class="banner"><b>Educational simulation only.</b> Not drinking-water operating guidance.</div>
 {% if user %}

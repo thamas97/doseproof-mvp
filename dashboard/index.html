@@ -1,11 +1,59 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DoseProof • Evidence desk</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
-<body><header><div><span class="eyebrow">DOSEPROOF / LOCAL SIMULATION</span><h1>Follow the evidence.</h1><p>From modeled water to a saved, explainable observation.</p></div><div class="boundary">READ-ONLY EVIDENCE<br><small>No treatment controls on this page</small><br><a href="/operator/">Operator desk</a></div></header>
-<main><section class="toolbar"><label>Captured run <select id="run"><option value="">Waiting for captured events</option></select></label><label>Change <select id="change"><option value="">All saved events</option></select></label><a class="desk-link" href="/operator/">Operator desk</a><p id="connection" role="status">Connecting to evidence storage…</p></section>
-<p id="demo-note" class="muted" hidden></p>
-<aside id="alerts" role="status">Waiting for source health.</aside><section class="cards" id="sources" aria-label="Source observations"></section>
-<section class="panel"><div class="section-title"><div><span class="eyebrow">EXPLAINED CHECKS</span><h2>What does the evidence support?</h2></div><span class="tag">Separate checks</span></div><div id="findings">No saved finding yet. Waiting for a complete same-step observation set.</div><p class="muted">A consistency PASS is historical evidence for one step. An action PASS means the copied records agree with that named check. None of these results is a drinking-water safety certificate or a human acceptance. A and B share one model and one computer.</p></section>
-<section class="panel"><div class="section-title"><h2>Saved event trail</h2><span class="muted">Latest records · refresh every 2 seconds</span></div><p class="muted" id="trail-note">Sensor observations keep a null change id. Choosing a change shows that action's own records. Proximity in time does not assign a sensor to a command.</p><div class="scroll"><table><thead><tr><th>Source / event</th><th>Step</th><th>Change</th><th>Original sample time</th><th>Collector receipt time</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
+<body data-dashboard="operations">
+<header class="top">
+  <div class="brand"><span class="eyebrow">DOSEPROOF / EDUCATIONAL SIMULATION</span><h1>Evidence desk</h1></div>
+  <div class="toolbar">
+    <label>Captured run <select id="run"><option value="">Waiting for captured events</option></select></label>
+    <label>Change <select id="change"><option value="">All saved events</option></select></label>
+    <a class="desk-link" href="/operator/">Operator desk</a>
+    <p id="connection" role="status">Connecting to evidence storage…</p>
+  </div>
+</header>
+<p class="notice" id="notice">Educational simulation. This page reads saved copies from the modeled plant. It is not connected to real treatment equipment, and it cannot send a dosing command.</p>
+<p id="demo-note" class="demo-note" hidden></p>
+<section class="kpis" id="kpis" aria-label="Saved evidence counts"></section>
+<section class="layout">
+  <article class="panel">
+    <div class="section-title"><h2>Delivery by step</h2><span class="tag">mg/s · saved plant feedback</span></div>
+    <div id="delivery-chart" class="chart"></div>
+  </article>
+  <article class="panel">
+    <div class="section-title"><h2>Source status</h2><span class="tag">Original sample time</span></div>
+    <div id="sources"></div>
+  </article>
+  <article class="panel">
+    <div class="section-title"><h2>Dosing train</h2><span class="tag">Latest saved value</span></div>
+    <div id="flow" class="flow"></div>
+    <p class="muted" id="path-note"></p>
+  </article>
+</section>
+<section class="layout layout-lower">
+  <article class="panel trend">
+    <div class="section-title"><h2>Sensors and modeled residual</h2><span class="tag">mg/L</span></div>
+    <div id="trend-chart" class="chart"></div>
+  </article>
+  <article class="panel">
+    <div class="section-title"><h2>Alerts</h2><span class="tag" id="alert-count"></span></div>
+    <div id="alerts" role="status">Waiting for saved checks.</div>
+  </article>
+  <article class="panel">
+    <div class="section-title"><h2>Check outcomes</h2><span class="tag">This run</span></div>
+    <div id="donut"></div>
+  </article>
+</section>
+<section class="panel">
+  <div class="section-title"><h2>Saved checks</h2><span class="tag">Newest result of each rule</span></div>
+  <div id="findings">No saved finding yet. Waiting for a complete same-step observation set.</div>
+  <p class="muted">A PASS is one named check. Urgency and confidence stay separate. None of these results is a drinking-water safety certificate or a human acceptance. Sensor A and Sensor B share one model and one computer.</p>
+</section>
+<section class="strip" id="strip" aria-label="Latest saved readings"></section>
+<section class="panel">
+  <div class="section-title"><h2>Saved event trail</h2><span class="muted">Refresh every 2 seconds</span></div>
+  <p class="muted" id="trail-note">Sensor observations keep a null change id. Choosing a change shows that action's own records. Proximity in time does not assign a sensor to a command.</p>
+  <div class="scroll"><table><thead><tr><th>Source / event</th><th>Step</th><th>Change</th><th>Original sample time</th><th>Collector receipt time</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div>
+</section>
 <section class="panel"><h2>Validation and identity issues</h2><p class="muted">Rejected originals remain in storage. This list covers all runs because malformed input may have no trustworthy run ID.</p><div id="errors">No recorded issues.</div></section>
 <section class="panel"><h2>Original receipt</h2><p class="muted">Select an evidence link to inspect the saved bytes and collection metadata.</p><pre id="receipt">No receipt selected.</pre></section>
-<footer>Educational simulation · evidence API reads SQLite only · human acceptance of the scenario register remains pending</footer></main></body></html>
+<footer>Educational simulation · evidence API reads SQLite only · not connected to real equipment · human acceptance of the scenario register remains pending</footer>
+</body></html>
