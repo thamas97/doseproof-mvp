@@ -4,10 +4,13 @@ Private three-person educational workspace for Thabani, Tranos and Emmanuel. Tar
 
 ## Current status
 
-This integration branch connects the simulated plant and named operator desk to a durable event publisher, validating collector, SQLite storage, read-only evidence API and dashboard. It also saves a narrow sensor/model consistency check with supporting receipt IDs. See [the integrated evidence-path guide](docs/integrated-evidence-path.md) for startup, verification and limits. This branch incorporates the pending work from PRs #1–#3 for integration review; those PRs and main are not merged or accepted by this work. Full approval/fault assurance and human acceptance remain pending.
+The simulated plant, named operator desk, collector, SQLite storage, read-only evidence API and dashboard run together. Sensor/model consistency is checked, and copied records can now produce separate explained results for an approved change, a labelled lab-unapproved change, a stopped pump, and a suppressed Sensor A. See [the integrated evidence-path guide](docs/integrated-evidence-path.md). Human acceptance of the scenario register remains pending. No check result is a drinking-water safety certificate.
+
+To run the evidence desk and the operator desk as one local process, see [DEPLOY.md](DEPLOY.md). The free public host documented there sleeps after it is idle. The original three windows (collector, plant, API) remain the laptop workflow.
 
 ## Start here
 
+- [Run it on a free public URL](DEPLOY.md)
 - [Complete runbook](docs/runbook.md)
 - [Word runbook](docs/DoseProof_Three_Person_MVP_Runbook.docx) and [matching PDF](docs/DoseProof_Three_Person_MVP_Runbook.pdf)
 - [Confluence runbook and downloads](https://mail-team-bpbflevn.atlassian.net/wiki/spaces/D/pages/4161538)

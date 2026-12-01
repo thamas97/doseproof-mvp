@@ -23,8 +23,11 @@ def recheck_conflicts(store, receipt_id=None):
     if receipt_id is not None:
         query += ' AND disputed.receipt_id = ?'
         args = (receipt_id,)
+    from monitor.assurance import evaluate_assurance
     for row in store._conn.execute(query, args).fetchall():
-        process_snapshot(store, json.loads(row['event_json']))
+        event = json.loads(row['event_json'])
+        process_snapshot(store, event)
+        evaluate_assurance(store, event)
 
 
 def process_snapshot(store, event):
@@ -74,7 +77,7 @@ def process_snapshot(store, event):
     references = [{'event_id': item['event_id'], 'source_id': item['source_id'], 'normalized_id': row['normalized_id'],
                    'receipt_id': row['first_receipt_id']} for group in grouped.values() for row, item in group] + conflicts
     evidence_id = f'{RULE}:{run_id}:{step}'
-    finding = {'rule_id': RULE, 'run_id': run_id, 'sim_step': step, 'status': status, 'reason': reason,
+    finding = {'rule_id': RULE, 'run_id': run_id, 'change_id': None, 'sim_step': step, 'status': status, 'reason': reason,
                'supporting_records': references, 'scope': 'Simulation sensor/model consistency only; no approval or drinking-water safety claim',
                'urgency': 'attention' if status != 'PASS' else 'information',
                'confidence': 'insufficient' if status == 'UNVERIFIED' else 'supported'}

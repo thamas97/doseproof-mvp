@@ -9,13 +9,14 @@ Security basics used here:
 
 from __future__ import annotations
 
+import os
 import secrets
 from typing import Callable
 
 from flask import Flask, abort, redirect, render_template_string, request, session, url_for
 
 from plant.desk import Desk, DeskError
-from plant.desk_users import USERS, authenticate
+from plant.desk_users import USERS, authenticate, demo_login_hint
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>DoseProof operator desk</title>
@@ -36,6 +37,9 @@ PAGE = """<!doctype html>
 </body></html>"""
 
 LOGIN = """<h2>Operator desk sign-in</h2>
+{% if demo_hint %}<div class="banner"><b>Shared classroom demo.</b> These sign-ins are public simulation identities, not private credentials.
+<ul>{% for name, password in demo_hint %}<li><b>{{ name }}</b> / {{ password }}</li>{% endfor %}</ul>
+Emmanuel requests, Thabani approves, and Tranos operates the labelled scenario controls.</div>{% endif %}
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p><label>User <select name="user_id">{% for u in users %}<option value="{{ u.user_id }}">{{ u.display_name }} ({{ u.role }})</option>{% endfor %}</select></label></p>
 <p><label>Password <input type="password" name="password" autocomplete="current-password"></label></p>
@@ -54,6 +58,19 @@ HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
 <tr><td>{{ '%.2f'|format(s.flow_l_s) }}</td><td>{{ '%.2f'|format(s.requested_feed_mg_s) }}</td><td>{{ '%.2f'|format(s.accepted_feed_mg_s) }}</td>
 <td>{{ '%.2f'|format(s.actual_delivery_mg_s) }}</td><td>{{ 'running' if s.pump_running else 'stopped' }}</td><td>{{ '%.4f'|format(s.modeled_residual_mg_l) }}</td></tr></table>
 <p class="muted">Accepted feed is the controller setting; actual delivery is what the pump delivers; the residual responds after a delay.</p>
+{% if run and user.role == 'operator' and scenario %}
+<h3>Scenario controls</h3>
+<p class="muted">Sensor A is {{ 'suppressed' if scenario.sensor_a_suppressed else 'sampling' }}.
+These actions are labelled lab records. They are not dose approvals.
+Stopping the pump leaves the accepted setting in place. Suppressing Sensor A publishes no new A sample.</p>
+<form method="post" action="{{ url_for('control_run') }}">
+ <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ run[0] }}">
+ <button name="action" value="stop_pump">Stop pump</button>
+ <button name="action" value="start_pump">Start pump</button>
+ <button name="action" value="suppress_sensor_a">Suppress Sensor A</button>
+ <button name="action" value="restore_sensor_a">Restore Sensor A</button>
+</form>
+{% endif %}
 {% if user.role == 'operator' %}
 {% if lab_mode %}
 <h3>Lab only · Unapproved change</h3>
@@ -85,12 +102,14 @@ HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
 </table>"""
 
 
-def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=None, run_state=None) -> Flask:
+def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=None, run_state=None,
+                    scenario_state=None) -> Flask:
     app = Flask(__name__)
     app.config.update(
         SECRET_KEY=secrets.token_hex(32),  # new random key every start; never stored
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
+        SESSION_COOKIE_SECURE=os.environ.get("MVP_BEHIND_HTTPS") == "1",
     )
 
     def csrf_token() -> str:
@@ -117,7 +136,8 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
         with desk._lock:
             reqs = sorted(desk.requests.values(), key=lambda r: r.created_at, reverse=True)
         return render(HOME, message, error, s=plant_state(), reqs=reqs,
-                      run=run_state() if run_state else None, lab_mode=desk.lab_mode)
+                      run=run_state() if run_state else None, lab_mode=desk.lab_mode,
+                      scenario=scenario_state() if scenario_state else None)
 
     @app.route("/", methods=["GET"])
     def index():
@@ -134,7 +154,7 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
             session.clear()
             session["user_id"] = user.user_id
             return redirect(url_for("index"))
-        return render(LOGIN, users=USERS.values())
+        return render(LOGIN, users=USERS.values(), demo_hint=demo_login_hint())
 
     @app.route("/logout", methods=["POST"])
     def logout():

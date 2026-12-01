@@ -82,7 +82,9 @@ def create_app(path=None):
             counts = {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in
                       ('raw_events', 'normalized_events', 'validation_errors', 'verdicts')}
         return jsonify(service='read-only evidence API', database='readable', counts=counts,
-                       meaning='Service health is not plant health or approval', server_time_utc=datetime.now(timezone.utc).isoformat())
+                       meaning='Service health is not plant health or approval',
+                       public_demo=os.environ.get('MVP_PUBLIC_DEMO') == '1',
+                       server_time_utc=datetime.now(timezone.utc).isoformat())
 
     @app.get('/api/runs')
     def runs():
@@ -125,12 +127,48 @@ def create_app(path=None):
 
     @app.get('/api/findings')
     def findings():
+        run_id, limit = filters(('run_id', 'limit', 'change_id'))
+        with closing(open_read_only(app.config['DATABASE'])) as conn:
+            run_id = selected_run(conn, run_id)
+            clauses, values = ['run_id=?'], [run_id]
+            if 'change_id' in request.args:
+                clauses.append("json_extract(finding_json,'$.change_id')=?")
+                values.append(request.args['change_id'])
+            rows = conn.execute(
+                'SELECT recorded_at_utc,finding_json FROM verdicts WHERE ' + ' AND '.join(clauses) +
+                ' ORDER BY recorded_at_utc DESC LIMIT ?',
+                (*values, limit),
+            ).fetchall()
+        return jsonify(run_id=run_id, items=[dict(json.loads(r['finding_json']), recorded_at_utc=r['recorded_at_utc']) for r in rows],
+                       scope='Saved checks for this run. A PASS is one named check. It is not a drinking-water safety certificate or a human acceptance record.')
+
+    @app.get('/api/changes')
+    def changes():
         run_id, limit = filters()
         with closing(open_read_only(app.config['DATABASE'])) as conn:
             run_id = selected_run(conn, run_id)
-            rows = conn.execute('SELECT recorded_at_utc,finding_json FROM verdicts WHERE run_id=? ORDER BY recorded_at_utc DESC LIMIT ?', (run_id, limit)).fetchall()
-        return jsonify(run_id=run_id, items=[dict(json.loads(r['finding_json']), recorded_at_utc=r['recorded_at_utc']) for r in rows],
-                       scope='Only the implemented sensor/model consistency check; no approval assurance engine')
+            rows = conn.execute(
+                '''SELECT change_id, min(source_timestamp_utc) AS first_source_time, count(*) AS event_count
+                   FROM normalized_events WHERE run_id=? AND change_id IS NOT NULL
+                   GROUP BY change_id ORDER BY first_source_time DESC LIMIT ?''',
+                (run_id, limit),
+            ).fetchall()
+        return jsonify(run_id=run_id, items=[dict(row) for row in rows],
+                       meaning='Action change ids only. Sensor observations keep a null change id.')
+
+    @app.get('/operator')
+    @app.get('/operator/')
+    def operator_pointer():
+        filters(())
+        page = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Operator desk</title>
+<body style="font-family:sans-serif;max-width:40rem;margin:2rem">
+<h1>Operator desk</h1>
+<p>This evidence API does not send treatment commands.</p>
+<p>On a local laptop the desk is the plant service at <a href="http://127.0.0.1:5000/">http://127.0.0.1:5000/</a>.</p>
+<p>The public classroom server mounts that same desk at this address. If you are looking at the public server and still see this note, the desk process did not start.</p>
+</body></html>"""
+        return page, 200, {'Content-Type': 'text/html; charset=utf-8'}
 
     @app.get('/api/sources')
     def sources():

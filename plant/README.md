@@ -10,3 +10,7 @@ Tranos owns the operator desk, private command/controller path, plant model, sep
 4. Export each run using `python scripts/export-check.py --run-id <run-id> --check-id AC-01` (use `AC-02` for the lab run). The export preserves original bytes and drafts the action trail and first eight observation steps. Add actual screenshots and human findings separately.
 
 The expected modeled residual is 1.00 mg/L through step 4, then 1.10, 1.18, 1.244 and 1.2952 mg/L at steps 5–8 in both cases. The action records distinguish approval from the labelled lab change.
+
+## Stopped pump and missing Sensor A
+
+As Tranos, use **Scenario controls** on the desk. **Stop pump** leaves the accepted feed where it is and the plant reports zero delivery. **Suppress Sensor A** publishes no new A sample. The observer keeps the last A value and marks it unavailable. **Start pump** and **Restore Sensor A** return to sampling and delivery. Each click is a `lab_action` with `approved: false`. Reset still starts a new run and leaves the previous outbox on disk.
