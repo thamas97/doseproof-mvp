@@ -63,9 +63,19 @@ HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
 <p class="muted">Accepted feed is the controller setting; actual delivery is what the pump delivers; the residual responds after a delay.</p>
 {% if run and user.role == 'operator' and scenario %}
 <h3>Scenario controls</h3>
-<p class="muted">Sensor A is {{ 'suppressed' if scenario.sensor_a_suppressed else 'sampling' }}.
-These actions are labelled lab records. They are not dose approvals.
-Stopping the pump leaves the accepted setting in place. Suppressing Sensor A publishes no new A sample.</p>
+<p class="muted">Sensor A is {{ 'suppressed' if scenario.sensor_a_suppressed else 'sampling' }}{% if scenario.sensor_a_spoof is not none %}, spoofed at {{ scenario.sensor_a_spoof }} mg/L{% endif %}.
+Delivery factor {{ scenario.delivery_factor }}. These buttons change only the simulation.
+{% if scenario.demo_message %}{{ scenario.demo_message }}{% endif %}</p>
+<h3>Threat demonstration</h3>
+<form method="post" action="{{ url_for('control_run') }}">
+ <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ run[0] }}">
+ <button name="action" value="demo_four">Run four threats</button>
+ <button name="action" value="demo_unauthorized">THREAT-01 Unauthorized command</button>
+ <button name="action" value="demo_delivery">THREAT-02 Cut delivery in half</button>
+ <button name="action" value="demo_spoof">THREAT-03 Spoof Sensor A</button>
+ <button name="action" value="demo_conceal">THREAT-04 Conceal a setting</button>
+ <button name="action" value="demo_control">Approved control case</button>
+</form>
 <form method="post" action="{{ url_for('control_run') }}">
  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ run[0] }}">
  <button name="action" value="stop_pump">Stop pump</button>

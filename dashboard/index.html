@@ -12,7 +12,8 @@
 </header>
 <p class="notice" id="notice">Educational simulation. This page reads saved copies from the modeled plant. It is not connected to real treatment equipment, and it cannot send a dosing command.</p>
 <p id="demo-note" class="demo-note" hidden></p>
-<section class="kpis" id="kpis" aria-label="Saved evidence counts"></section>
+<section class="kpis" id="kpis" aria-label="Threat scenarios"></section>
+<p class="report-links" id="report-links"></p>
 <section class="layout">
   <article class="panel">
     <div class="section-title"><h2>Delivery by step</h2><span class="tag">mg/s · saved plant feedback</span></div>
@@ -55,5 +56,6 @@
 </section>
 <section class="panel"><h2>Validation and identity issues</h2><p class="muted">Rejected originals remain in storage. This list covers all runs because malformed input may have no trustworthy run ID.</p><div id="errors">No recorded issues.</div></section>
 <section class="panel"><h2>Original receipt</h2><p class="muted">Select an evidence link to inspect the saved bytes and collection metadata.</p><pre id="receipt">No receipt selected.</pre></section>
-<footer>Educational simulation · evidence API reads SQLite only · not connected to real equipment · human acceptance of the scenario register remains pending</footer>
+<section class="panel"><h2>ATT&CK coverage</h2><div id="coverage"></div><h2>Out of scope</h2><div id="out-of-scope"></div></section>
+<footer>Educational simulation · evidence API reads SQLite only · fixes are recommendations and are not sent to the plant · human acceptance remains pending</footer>
 </body></html>

@@ -270,7 +270,7 @@ def create_app(path=None):
                         item[name] = payload[name]
                 return item
 
-            latest_plant = brief('plant_feedback', ('flow_l_s', 'pump_running', 'actual_delivery_mg_s', 'modeled_residual_mg_l', 'equipment_id'))
+            latest_plant = brief('plant_feedback', ('flow_l_s', 'pump_running', 'accepted_feed_mg_s', 'actual_delivery_mg_s', 'modeled_residual_mg_l', 'equipment_id'))
             latest_request = brief('dose_request', ('requested_feed_mg_s', 'actor_id', 'request_id', 'equipment_id'))
             latest_approval = brief('dose_approval', ('approved_feed_mg_s', 'approver_id', 'approval_id', 'request_id'))
             latest_ack = brief('acknowledgement', ('accepted', 'accepted_feed_mg_s', 'command_id'))
@@ -296,6 +296,52 @@ def create_app(path=None):
 <p>The public classroom server mounts that same desk at this address. If you are looking at the public server and still see this note, the desk process did not start.</p>
 </body></html>"""
         return page, 200, {'Content-Type': 'text/html; charset=utf-8'}
+
+    def load_findings(conn, run_id):
+        if run_id is None:
+            return []
+        rows = conn.execute(
+            '''SELECT finding_json, recorded_at_utc FROM (
+                   SELECT finding_json, recorded_at_utc, rule_id,
+                          ROW_NUMBER() OVER (PARTITION BY rule_id ORDER BY recorded_at_utc DESC) AS rn
+                   FROM verdicts WHERE run_id=?
+               ) WHERE rn=1''',
+            (run_id,),
+        ).fetchall()
+        return [dict(json.loads(row['finding_json']), recorded_at_utc=row['recorded_at_utc']) for row in rows]
+
+    def incident_body():
+        from monitor.incident_report import build_incident
+        run_id, _limit = filters(('run_id', 'limit'))
+        with closing(open_read_only(app.config['DATABASE'])) as conn:
+            run_id = selected_run(conn, run_id)
+            findings = load_findings(conn, run_id)
+        return build_incident(run_id, findings)
+
+    @app.get('/api/threats')
+    def threats():
+        report = incident_body()
+        return jsonify(run_id=report['run_id'], scenarios=report['findings'], coverage=report['coverage'],
+                       out_of_scope=report['out_of_scope'], disclaimer=report['disclaimer'],
+                       meaning='Scenario status is the newest saved verdict for each named rule. Not seen means that rule has no row in this run.')
+
+    @app.get('/api/report.json')
+    def report_json():
+        body = incident_body()
+        return app.response_class(json.dumps(body, indent=2), mimetype='application/json',
+                                  headers={'Content-Disposition': 'attachment; filename=doseproof-incident.json'})
+
+    @app.get('/api/report.md')
+    def report_md():
+        from monitor.incident_report import render_markdown
+        body = incident_body()
+        return app.response_class(render_markdown(body), mimetype='text/markdown; charset=utf-8',
+                                  headers={'Content-Disposition': 'attachment; filename=doseproof-incident.md'})
+
+    @app.get('/api/report.html')
+    def report_html():
+        from monitor.incident_report import render_html
+        return render_html(incident_body())
 
     @app.get('/api/sources')
     def sources():

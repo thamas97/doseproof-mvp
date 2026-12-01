@@ -70,6 +70,9 @@ def evaluate_assurance(store, event) -> None:
     _lab_changes(store, run_id, loaded)
     _stopped_pump(store, run_id, loaded)
     _missing_sensor_a(store, run_id, loaded)
+    _unauthorized_command(store, run_id, loaded)
+    _delivery_discrepancy(store, run_id, loaded)
+    _concealed_setting(store, run_id, loaded)
 
 
 def _load(store, run_id):
@@ -524,6 +527,96 @@ def _missing_sensor_a(store, run_id, loaded):
     _save_simple(
         store, f'{MISSING_A_RULE}:{run_id}', run_id, start['event'].get('change_id'),
         MISSING_A_RULE, status, reason, refs, latest,
+    )
+
+
+UNAUTHORIZED_RULE = 'unauthorized-command-v1'
+DELIVERY_RULE = 'delivery-discrepancy-v1'
+CONCEALED_RULE = 'concealed-setting-v1'
+FEED_TOLERANCE = 0.01
+
+
+def _unauthorized_command(store, run_id, loaded):
+    """A labelled command with a null approval is a detected unauthorized change."""
+    hits = []
+    refs = []
+    for command in _of_type(loaded, 'command'):
+        payload = command['event']['payload']
+        if payload.get('lab_unapproved') is not True or payload.get('approval_id') is not None:
+            continue
+        command_id = payload.get('command_id')
+        acks = [
+            item for item in _of_type(loaded, 'acknowledgement')
+            if item['event']['payload'].get('command_id') == command_id
+            and item['event']['payload'].get('accepted') is True
+        ]
+        if not acks:
+            continue
+        hits.append((command, acks[0]))
+        refs.extend((_ref(command), _ref(acks[0])))
+    if not hits:
+        return
+    feed = hits[-1][0]['event']['payload'].get('requested_feed_mg_s')
+    _save_simple(
+        store, f'{UNAUTHORIZED_RULE}:{run_id}', run_id, hits[-1][0]['event'].get('change_id'),
+        UNAUTHORIZED_RULE, 'FAIL',
+        f'A dosing command for {feed} mg/s was accepted with a null approval id. '
+        'The operator account was valid, and no separate approver authorized that feed. '
+        'The labelled lab record shows the command was not an approved change.',
+        refs, hits[-1][0]['event']['sim_step'],
+    )
+
+
+def _delivery_discrepancy(store, run_id, loaded):
+    mismatches = []
+    for item in _of_type(loaded, 'plant_feedback'):
+        payload = item['event']['payload']
+        accepted = payload.get('accepted_feed_mg_s')
+        delivery = payload.get('actual_delivery_mg_s')
+        if not isinstance(accepted, (int, float)) or not isinstance(delivery, (int, float)):
+            continue
+        if abs(float(delivery) - float(accepted)) > FEED_TOLERANCE:
+            mismatches.append(item)
+    if not mismatches:
+        return
+    latest = max(mismatches, key=lambda item: item['event']['sim_step'])
+    payload = latest['event']['payload']
+    _save_simple(
+        store, f'{DELIVERY_RULE}:{run_id}', run_id, None, DELIVERY_RULE, 'FAIL',
+        f"Accepted feed is {payload['accepted_feed_mg_s']} mg/s and actual delivery is "
+        f"{payload['actual_delivery_mg_s']} mg/s at step {latest['event']['sim_step']}. "
+        f"{len(mismatches)} saved plant feedback row(s) disagree. "
+        'The acknowledgement is the setting. Delivery is what the pump reported.',
+        [_ref(item) for item in mismatches[-8:]], latest['event']['sim_step'],
+    )
+
+
+def _concealed_setting(store, run_id, loaded):
+    baseline_feed = float(BASELINE['accepted_feed_mg_s'])
+    explained = []
+    for item in _of_type(loaded, 'command') + _of_type(loaded, 'acknowledgement'):
+        payload = item['event']['payload']
+        for key in ('requested_feed_mg_s', 'accepted_feed_mg_s'):
+            value = payload.get(key)
+            if isinstance(value, (int, float)):
+                explained.append(float(value))
+    unexplained = []
+    for item in _of_type(loaded, 'plant_feedback'):
+        feed = item['event']['payload'].get('accepted_feed_mg_s')
+        if not isinstance(feed, (int, float)) or abs(float(feed) - baseline_feed) <= FEED_TOLERANCE:
+            continue
+        if any(abs(float(feed) - known) <= FEED_TOLERANCE for known in explained):
+            continue
+        unexplained.append(item)
+    if not unexplained:
+        return
+    latest = max(unexplained, key=lambda item: item['event']['sim_step'])
+    feed = latest['event']['payload']['accepted_feed_mg_s']
+    _save_simple(
+        store, f'{CONCEALED_RULE}:{run_id}', run_id, None, CONCEALED_RULE, 'FAIL',
+        f'Plant feedback shows accepted feed {feed} mg/s and no command or acknowledgement records that feed. '
+        'The baseline feed is explained by the starting model. This change has no dosing trail.',
+        [_ref(item) for item in unexplained[-8:]], latest['event']['sim_step'],
     )
 
 

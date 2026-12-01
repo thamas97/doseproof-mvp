@@ -195,25 +195,120 @@ function severity(finding) {
   if (finding.status === 'PENDING') return 'Low';
   return 'Notice';
 }
-function renderAlerts(findings) {
+function attackLine(parent, techniques) {
+  const line = el('p', 'muted');
+  techniques.forEach((tech, index) => {
+    if (index) line.append(text('span', ' · '));
+    const link = document.createElement('a');
+    link.href = tech.url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = tech.id + (tech.classic_id ? ' (was ' + tech.classic_id + ')' : '');
+    line.append(link);
+  });
+  parent.append(line);
+}
+function renderThreatBoard(payload) {
+  const scenarios = payload.scenarios || [];
+  $('kpis').replaceChildren();
+  const colors = {FAIL:'#8a2b3b', PASS:'#0f6e56', PENDING:'#1d4e89', UNVERIFIED:'#8a4b16', NOT_SEEN:'#1d3b5a'};
+  for (const item of scenarios) {
+    const card = kpi(item.id, item.status, item.title, colors[item.status] || '#1d3b5a', item.status === 'PASS' ? 'check' : 'alert');
+    $('kpis').append(card);
+  }
+  const links = $('report-links');
+  links.replaceChildren(text('span', 'Incident report:', 'muted'));
+  for (const [label, path] of [['JSON', '/api/report.json'], ['Markdown', '/api/report.md'], ['Print view', '/api/report.html']]) {
+    const a = document.createElement('a');
+    a.href = path + (payload.run_id ? '?run_id=' + encodeURIComponent(payload.run_id) : '');
+    a.textContent = label;
+    links.append(a);
+  }
+  const coverage = $('coverage');
+  coverage.replaceChildren();
+  for (const item of payload.coverage || []) {
+    const p = el('p');
+    const a = document.createElement('a');
+    a.href = item.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = item.id + ' ' + item.name;
+    p.append(a, text('span', ' ' + item.note));
+    coverage.append(p);
+  }
+  const outside = $('out-of-scope');
+  outside.replaceChildren();
+  for (const item of payload.out_of_scope || []) {
+    const p = el('p');
+    const a = document.createElement('a');
+    a.href = item.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = item.id + ' ' + item.name;
+    p.append(a, text('span', ' ' + item.note));
+    outside.append(p);
+  }
+}
+function renderAlerts(scenarios) {
   const host = $('alerts');
-  const items = findings.filter(item => item.status !== 'PASS' || item.urgency === 'attention');
+  const items = scenarios.filter(item => item.status === 'FAIL' || item.status === 'UNVERIFIED' || item.status === 'PENDING');
   $('alert-count').textContent = items.length ? String(items.length) : 'None';
   host.replaceChildren();
   if (!items.length) {
-    host.append(text('p', 'No failing, pending, unverified, or attention check in this view. A PASS is still not an approval or a safety verdict.', 'muted'));
+    host.append(text('p', 'No failing, pending, or unverified threat in this run. A missing card is Not seen, not a pass.', 'muted'));
     return;
   }
-  for (const finding of items) {
+  items.forEach((item, index) => {
     const box = el('article', 'alert');
     const row = el('div', 'evidence-links');
-    row.append(text('span', severity(finding), 'badge sev-' + severity(finding)), text('span', finding.status, 'badge ' + finding.status));
-    box.append(row, text('p', finding.rule_id), text('p', finding.reason));
-    box.append(text('p', `Urgency: ${finding.urgency} · Confidence: ${finding.confidence}`, 'muted'));
+    row.append(text('span', item.id, 'badge'), text('span', item.status, 'badge ' + item.status), text('span', item.severity, 'badge sev-' + (item.severity === 'high' ? 'High' : item.severity === 'medium' ? 'Medium' : 'Low')));
+    box.append(row, text('p', item.title), text('p', item.what_happened));
+    box.append(text('p', `Urgency: ${item.urgency || 'not recorded'} · Confidence: ${item.confidence || 'not recorded'}`, 'muted'));
+    const details = el('details', 'finding-open');
+    if (index === 0) details.open = true;
+    details.append(text('summary', 'Immediate fix'));
+    const list = document.createElement('ol');
+    for (const step of item.immediate_fix || []) list.append(text('li', step));
+    details.append(text('p', 'Recommendations only. DoseProof will not send these to the plant.', 'muted'), list);
+    attackLine(details, item.attack || []);
+    box.append(details);
     host.append(box);
-  }
+  });
 }
-function renderDonut(counts) {
+function renderScenarioTable(scenarios) {
+  const host = $('findings');
+  host.replaceChildren();
+  const table = document.createElement('table');
+  const head = document.createElement('tr');
+  for (const name of ['Scenario', 'Status', 'Severity', 'Confidence', 'What happened']) head.append(text('th', name));
+  const thead = document.createElement('thead');
+  thead.append(head);
+  table.append(thead);
+  const body = document.createElement('tbody');
+  for (const item of scenarios) {
+    const row = document.createElement('tr');
+    const name = document.createElement('td');
+    name.append(text('strong', item.id), text('div', item.title));
+    row.append(name);
+    const status = document.createElement('td');
+    status.append(text('span', item.status, 'badge ' + item.status));
+    row.append(status, text('td', item.severity), text('td', item.confidence || '—'));
+    const why = document.createElement('td');
+    why.append(text('p', item.what_happened, 'finding-reason'));
+    const details = el('details', 'finding-open');
+    details.append(text('summary', 'Immediate fix and evidence'));
+    const list = document.createElement('ol');
+    for (const step of item.immediate_fix || []) list.append(text('li', step));
+    details.append(list);
+    const links = el('div', 'evidence-links');
+    for (const record of item.evidence || []) {
+      if (record.receipt_id) links.append(link(record.receipt_id, (record.source_id || 'evidence') + ' evidence'));
+    }
+    details.append(links);
+    why.append(details);
+    row.append(why);
+    body.append(row);
+  }
+  table.append(body);
+  host.append(table);
+}
+function renderDonut(scenarios) {
+  const counts = {PASS:0, FAIL:0, PENDING:0, UNVERIFIED:0};
+  for (const item of scenarios) if (counts[item.status] !== undefined) counts[item.status] += 1;
   const host = $('donut');
   const order = [['PASS', '#3ddc97'], ['FAIL', '#ff7b72'], ['PENDING', '#7eb6ff'], ['UNVERIFIED', '#f5c451']];
   const total = order.reduce((sum, [name]) => sum + (counts[name] || 0), 0);
@@ -333,28 +428,28 @@ async function refresh() {
     const changes = await get('/api/changes?' + query + 'limit=50');
     keepSelect($('change'), changes.items.map(item => new Option(item.change_id + ' (' + item.event_count + ')', item.change_id)), 'All saved events', oldChange);
     const changeQuery = $('change').value ? 'change_id=' + encodeURIComponent($('change').value) + '&' : '';
-    const [health, sources, summary, series, events, errors] = await Promise.all([
+    const [health, sources, summary, series, events, errors, threats] = await Promise.all([
       get('/api/health'),
       get('/api/sources?' + query + 'limit=50'),
       get('/api/summary?' + query + changeQuery),
       get('/api/series?' + query + 'limit=80'),
       get('/api/events?' + query + changeQuery + 'limit=40'),
       get('/api/errors?limit=10'),
+      get('/api/threats?' + query),
     ]);
     $('demo-note').hidden = !health.public_demo;
     $('demo-note').textContent = health.public_demo
       ? 'Public classroom demo. Saved evidence on a free host is wiped when the service sleeps or redeploys. The operator desk lists the shared demo sign-ins. This page still cannot send a treatment command.'
       : '';
     $('connection').textContent = `${health.counts.normalized_events} saved events · ${health.counts.validation_errors} issues · ${health.counts.verdicts} checks · updated ${new Date().toLocaleTimeString()}`;
-    renderKpis(summary, sources);
+    renderThreatBoard(threats);
     renderSources(sources);
     renderFlow(summary, sources);
     drawDelivery(series.steps || []);
     drawTrend(series.steps || []);
-    const findings = [...(summary.latest_by_rule || [])].sort((a, b) => rank(a) - rank(b));
-    renderAlerts(findings);
-    renderDonut(summary.verdict_counts || {});
-    renderFindings(findings);
+    renderAlerts(threats.scenarios || []);
+    renderDonut(threats.scenarios || []);
+    renderScenarioTable(threats.scenarios || []);
     renderStrip(summary, sources);
     $('trail-note').textContent = $('change').value
       ? 'This table is one change. Sensor rows are omitted because their change id stays null. The charts stay run-wide for the same reason.'

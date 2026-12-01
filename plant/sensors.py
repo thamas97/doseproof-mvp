@@ -32,6 +32,7 @@ class SensorAdapter:
         self.last_sample: SensorSample | None = None
         self.last_sample_step: int | None = None
         self.suppressed = False
+        self.spoof_mg_l = None
 
     @property
     def source_id(self) -> str:
@@ -45,6 +46,11 @@ class SensorAdapter:
         """
         if self.suppressed:
             return None
+        if self.spoof_mg_l is not None:
+            sample = SensorSample(self.source_id, sim_step, float(self.spoof_mg_l), "good")
+            self.last_sample = sample
+            self.last_sample_step = sim_step
+            return sample
         bound = self.settings.noise_bound_mg_l
         value = max(0.0, modeled_residual_mg_l + self._rng.uniform(-bound, bound))
         sample = SensorSample(self.source_id, sim_step, value, "good")

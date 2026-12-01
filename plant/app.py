@@ -30,6 +30,7 @@ from werkzeug.serving import make_server
 
 from plant.config import load_baseline, load_service_settings
 from plant.controller import CommandRegistry, ControllerServer, PendingCommand
+from plant.demo import DEMO_ACTIONS
 from plant.desk import Desk, DeskError
 from plant.desk_web import create_desk_app
 from plant.events import EventFactory, Publisher, plant_feedback, sensor_observation
@@ -58,6 +59,8 @@ class Plant:
         self._stop = None
         self.desk_app = None
         self.desk_ready = threading.Event()
+        self._demo_thread = None
+        self.demo_message = ''
         run_dir = self.settings.evidence_dir / self.run_id
         self.events = EventFactory(self.run_id)
         self.publisher = Publisher(self.settings.collector_url, run_dir / "plant-source-records.jsonl")
@@ -153,19 +156,10 @@ class Plant:
             if action == 'reset':
                 if self.desk._in_flight:
                     self.desk._refuse(user, action, 'Wait for the current command to finish before resetting.')
-                run_id = new_run_id()
-                run_dir = self.settings.evidence_dir / run_id
-                publisher = Publisher(self.settings.collector_url, run_dir / 'plant-source-records.jsonl')
-                self.replay_publishers.append(self.publisher)
-                self.run_id, self.events, self.publisher = run_id, EventFactory(run_id), publisher
-                self.model.reset()
-                self.sensor_a.reset()
-                self.sensor_b.reset()
-                self.ack_counter = 0
-                self.observer.clear()
-                self.desk.requests.clear()
-                self.desk.audit_path = run_dir / 'desk-audit.jsonl'
-                self.paused = True
+                self._reset_run()
+            elif action in DEMO_ACTIONS:
+                from plant.demo import start_demo
+                return start_demo(self, user, action)
             elif action in ('pause', 'resume'):
                 self.paused = action == 'pause'
             elif action == 'stop_pump':
@@ -194,6 +188,23 @@ class Plant:
             self.desk._audit(user, action, 'recorded', f'{self.run_id} is {state}')
             return f'{self.run_id} is {state}.'
 
+    def _reset_run(self) -> str:
+        """New paused run. Earlier outboxes stay on disk."""
+        run_id = new_run_id()
+        run_dir = self.settings.evidence_dir / run_id
+        publisher = Publisher(self.settings.collector_url, run_dir / 'plant-source-records.jsonl')
+        self.replay_publishers.append(self.publisher)
+        self.run_id, self.events, self.publisher = run_id, EventFactory(run_id), publisher
+        self.model.reset()
+        self.sensor_a.reset()
+        self.sensor_b.reset()
+        self.ack_counter = 0
+        self.observer.clear()
+        self.desk.requests.clear()
+        self.desk.audit_path = run_dir / 'desk-audit.jsonl'
+        self.paused = True
+        return run_id
+
     def _record_scenario(self, user, action: str, equipment_id: str, reason: str) -> str:
         """Publish one labelled lab action. This is not a dose approval."""
         change_id = f'chg-{uuid.uuid4().hex[:12]}'
@@ -210,7 +221,10 @@ class Plant:
     def _scenario_state(self) -> dict:
         return {
             'sensor_a_suppressed': self.sensor_a.suppressed,
+            'sensor_a_spoof': self.sensor_a.spoof_mg_l,
+            'delivery_factor': self.model.delivery_factor,
             'pump_running': self.model.pump_running,
+            'demo_message': self.demo_message,
         }
 
     # --- run -------------------------------------------------------------------------------
