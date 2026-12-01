@@ -70,6 +70,7 @@ footer{text-align:center;color:#9fb4c8;font-size:11px;padding:6px 16px 10px}
 .tabs a{color:#b7c9d9;text-decoration:none;border:1px solid transparent;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700}
 .tabs a.active{background:#12324a;color:#fff;border-color:#2a4d6e}
 .tab-dot{display:inline-block;margin-left:6px;background:#ff7b72;color:#2a0d12;border-radius:999px;padding:0 6px;font-size:10px}
+.tab-dot[hidden]{display:none}
 .tab-panel{display:none}
 .tab-panel.active{display:block;max-height:calc(100vh - 132px);overflow:hidden}
 #panel-logs .scroll,#panel-threats #alerts{max-height:calc(100vh - 250px);overflow:auto}
