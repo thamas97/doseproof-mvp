@@ -126,3 +126,11 @@ h1{font-size:26px}
 #panel-overview td,#panel-overview th{padding:3px 6px}
 #panel-overview .feed-card{max-height:72px}
 #alerts.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+#panel-overview .kpi{min-height:0;padding:6px 8px}
+#panel-overview .kpi-icon{display:none}
+#panel-overview .kpi strong{font-size:18px;margin:2px 0}
+.demo-note{max-height:20px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.attacker{padding:4px 16px}
+.attacker .muted{display:none}
+.top{padding:6px 16px 4px}
+footer{padding:2px 16px 4px}
