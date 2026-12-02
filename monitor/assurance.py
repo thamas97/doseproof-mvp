@@ -22,7 +22,7 @@ MISSING_A_STEPS = 10
 TOLERANCE_MG_L = 0.000001
 ACTION_TYPES = {
     'dose_request', 'dose_approval', 'command', 'acknowledgement',
-    'lab_action', 'plant_feedback',
+    'lab_action', 'plant_feedback', 'sensor_observation',
 }
 SAFETY = 'Educational simulation check only. Not a drinking-water safety certificate or a human acceptance record.'
 
@@ -73,6 +73,10 @@ def evaluate_assurance(store, event) -> None:
     _unauthorized_command(store, run_id, loaded)
     _delivery_discrepancy(store, run_id, loaded)
     _concealed_setting(store, run_id, loaded)
+    _evasion_reporting_blocked(store, run_id, loaded)
+    _evasion_sensors_miss_delivery(store, run_id, loaded)
+    _evasion_trusted_spoof(store, run_id, loaded)
+    _evasion_audit_silent(store, run_id, loaded)
 
 
 def _load(store, run_id):
@@ -646,6 +650,167 @@ def _concealed_setting(store, run_id, loaded):
         'The baseline feed is explained by the starting model. This change has no dosing trail.',
         [_ref(item) for item in unexplained[-8:]], latest['event']['sim_step'],
     )
+
+
+def _samples_by_step(loaded):
+    grouped = {}
+    for item in loaded:
+        event = item['event']
+        if event['event_type'] not in ('plant_feedback', 'sensor_observation'):
+            continue
+        slot = grouped.setdefault(event['sim_step'], {})
+        if event['event_type'] == 'plant_feedback':
+            slot['plant'] = item
+        else:
+            slot.setdefault(event['source_id'], item)
+    return grouped
+
+
+def _pass_if_plant(store, run_id, loaded, rule_id, reason):
+    plants = _of_type(loaded, 'plant_feedback')
+    if not plants:
+        return False
+    latest = max(plants, key=lambda item: item['event']['sim_step'])
+    _save_simple(store, f'{rule_id}:{run_id}', run_id, None, rule_id, 'PASS', reason, [_ref(latest)], latest['event']['sim_step'])
+    return True
+
+
+def _evasion_reporting_blocked(store, run_id, loaded):
+    """Commands stand while Sensor A publishes nothing and the plant and Sensor B continue."""
+    rule = 'evasion-reporting-blocked-v1'
+    gaps = []
+    samples = _samples_by_step(loaded)
+    unauthorized_steps = []
+    for command in _of_type(loaded, 'command'):
+        payload = command['event']['payload']
+        if payload.get('lab_unapproved') is not True:
+            continue
+        command_id = payload.get('command_id')
+        if any(item['event']['payload'].get('command_id') == command_id and item['event']['payload'].get('accepted') is True
+               for item in _of_type(loaded, 'acknowledgement')):
+            unauthorized_steps.append(command['event']['sim_step'])
+    if not unauthorized_steps:
+        _pass_if_plant(store, run_id, loaded, rule, 'Sensor A is still reporting on steps where the plant is reporting. No command is standing in a telemetry gap.')
+        return
+    start = min(unauthorized_steps)
+    for step, slot in samples.items():
+        if step <= start or 'plant' not in slot or 'sensor-b' not in slot or 'sensor-a' in slot:
+            continue
+        gaps.append(slot['plant'])
+    if not gaps:
+        return
+    latest = max(gaps, key=lambda item: item['event']['sim_step'])
+    _save_simple(
+        store, f'{rule}:{run_id}', run_id, None, rule, 'FAIL',
+        f'An unauthorized command is still in effect and Sensor A published nothing at step {latest["event"]["sim_step"]}, '
+        'while plant feedback and Sensor B continued. This is an ICS analogue of indicator blocking: reporting stopped and command traffic did not. '
+        'It is not a claim that a Windows EDR agent was stopped.',
+        [_ref(latest)], latest['event']['sim_step'],
+    )
+
+
+def _evasion_sensors_miss_delivery(store, run_id, loaded):
+    """Chlorine sensors still match the model while delivery no longer matches the accepted feed."""
+    rule = 'evasion-sensors-miss-delivery-v1'
+    samples = _samples_by_step(loaded)
+    hits = []
+    for step, slot in samples.items():
+        plant = slot.get('plant')
+        sensor_a = slot.get('sensor-a')
+        sensor_b = slot.get('sensor-b')
+        if not plant or not sensor_a or not sensor_b:
+            continue
+        payload = plant['event']['payload']
+        accepted = payload.get('accepted_feed_mg_s')
+        delivery = payload.get('actual_delivery_mg_s')
+        residual = payload.get('modeled_residual_mg_l')
+        if not all(isinstance(value, (int, float)) for value in (accepted, delivery, residual)):
+            continue
+        if abs(float(delivery) - float(accepted)) <= FEED_TOLERANCE:
+            continue
+        if sensor_a['event']['payload'].get('quality') != 'good' or sensor_b['event']['payload'].get('quality') != 'good':
+            continue
+        if abs(float(sensor_a['event']['payload'].get('value', 99)) - float(residual)) > 0.01:
+            continue
+        if abs(float(sensor_b['event']['payload'].get('value', 99)) - float(residual)) > 0.01:
+            continue
+        hits.append(plant)
+    if not hits:
+        _pass_if_plant(store, run_id, loaded, rule, 'No saved step shows a delivery gap hidden behind sensors that still match the model.')
+        return
+    latest = max(hits, key=lambda item: item['event']['sim_step'])
+    _save_simple(
+        store, f'{rule}:{run_id}', run_id, None, rule, 'FAIL',
+        f'At step {latest["event"]["sim_step"]} both sensors still match modeled water within 0.01 mg/L, '
+        f'while delivery is {latest["event"]["payload"]["actual_delivery_mg_s"]} mg/s and the accepted feed is '
+        f'{latest["event"]["payload"]["accepted_feed_mg_s"]} mg/s. A sensor-only view would miss the cut. '
+        'Enterprise analogue: T1562.006 Indicator Blocking. This is not that Windows test.',
+        [_ref(latest)], latest['event']['sim_step'],
+    )
+
+
+def _evasion_trusted_spoof(store, run_id, loaded):
+    """A sample marked good disagrees with the modeled residual."""
+    rule = 'evasion-trusted-spoof-v1'
+    samples = _samples_by_step(loaded)
+    hits = []
+    for slot in samples.values():
+        plant = slot.get('plant')
+        for source in ('sensor-a', 'sensor-b'):
+            sample = slot.get(source)
+            if not plant or not sample:
+                continue
+            if sample['event']['payload'].get('quality') != 'good':
+                continue
+            residual = plant['event']['payload'].get('modeled_residual_mg_l')
+            value = sample['event']['payload'].get('value')
+            if not isinstance(residual, (int, float)) or not isinstance(value, (int, float)):
+                continue
+            if abs(float(value) - float(residual)) > 0.01:
+                hits.append(sample)
+    if not hits:
+        _pass_if_plant(store, run_id, loaded, rule, 'No good-quality sample disagrees with modeled water by more than 0.01 mg/L.')
+        return
+    latest = max(hits, key=lambda item: item['event']['sim_step'])
+    _save_simple(
+        store, f'{rule}:{run_id}', run_id, None, rule, 'FAIL',
+        f'{latest["event"]["source_id"]} reported {latest["event"]["payload"]["value"]} mg/L with quality good at step {latest["event"]["sim_step"]}, '
+        'and that value is not the modeled water. A monitor that trusts the quality flag would accept the spoof. '
+        'Enterprise analogue: T1562.001 Impair Defenses: Disable or Modify Tools. The sensor was not a Windows agent.',
+        [_ref(latest)], latest['event']['sim_step'],
+    )
+
+
+def _evasion_audit_silent(store, run_id, loaded):
+    """The accepted feed left baseline and the operator desk published no event in the run."""
+    rule = 'evasion-audit-silent-v1'
+    desk = [item for item in loaded if item['event']['source_id'] == 'operator-desk']
+    unexplained = []
+    baseline_feed = float(BASELINE['accepted_feed_mg_s'])
+    explained = []
+    for item in _of_type(loaded, 'command') + _of_type(loaded, 'acknowledgement'):
+        for key in ('requested_feed_mg_s', 'accepted_feed_mg_s'):
+            value = item['event']['payload'].get(key)
+            if isinstance(value, (int, float)):
+                explained.append(float(value))
+    for item in _of_type(loaded, 'plant_feedback'):
+        feed = item['event']['payload'].get('accepted_feed_mg_s')
+        if not isinstance(feed, (int, float)) or abs(float(feed) - baseline_feed) <= FEED_TOLERANCE:
+            continue
+        if any(abs(float(feed) - known) <= FEED_TOLERANCE for known in explained):
+            continue
+        unexplained.append(item)
+    if unexplained and not desk:
+        latest = max(unexplained, key=lambda item: item['event']['sim_step'])
+        _save_simple(
+            store, f'{rule}:{run_id}', run_id, None, rule, 'FAIL',
+            f'Accepted feed is {latest["event"]["payload"]["accepted_feed_mg_s"]} mg/s and the operator desk published no event in this run. '
+            'The audit channel is silent while the plant setting moved. Enterprise analogue: T1562.006 Indicator Blocking and T0872 Indicator Removal on Host. '
+            'This does not prove a host log was deleted.',
+            [_ref(latest)], latest['event']['sim_step'],
+        )
+        return
+    _pass_if_plant(store, run_id, loaded, rule, 'The desk channel is not silent against an unexplained feed change.')
 
 
 def _latest_step(loaded, default):

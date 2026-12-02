@@ -1,31 +1,41 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DoseProof • Evidence desk</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DoseProof • SOC console</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
 <body data-dashboard="operations">
+<div class="shell">
+<nav class="rail" aria-label="Console">
+  <div class="brand"><span class="eyebrow">DOSEPROOF</span><strong>Plant SOC</strong><small>Simulated water plant</small></div>
+  <div class="tabs" id="tabs">
+    <a href="#overview" data-tab="overview">Live Overview</a>
+    <a href="#threats" data-tab="threats">Threats and Escalation <span id="threat-dot" class="tab-dot" hidden>new</span></a>
+    <a href="#assurance" data-tab="assurance">Assurance and Audit</a>
+    <a href="#logs" data-tab="logs">Logs and Receipts</a>
+  </div>
+  <a class="desk-link" href="/operator/">Operator desk</a>
+</nav>
+<div class="main">
 <header class="top">
-  <div class="brand"><span class="eyebrow">DOSEPROOF / EDUCATIONAL SIMULATION</span><h1>Evidence desk</h1></div>
+  <div><h1>Chemical feed console</h1><p class="notice" id="notice">Educational simulation. This page reads saved copies from the modeled plant. It is not connected to real treatment equipment, and it cannot send a dosing command.</p></div>
   <div class="toolbar">
     <label>Captured run <select id="run"><option value="">Waiting for captured events</option></select></label>
-    <a class="desk-link" href="/operator/">Operator desk</a>
     <p id="connection" role="status">Connecting to evidence storage…</p>
   </div>
 </header>
-<p class="notice" id="notice">Educational simulation. This page reads saved copies from the modeled plant. It is not connected to real treatment equipment, and it cannot send a dosing command.</p>
 <p id="demo-note" class="demo-note" hidden></p>
-<nav class="tabs" id="tabs" aria-label="Evidence sections">
-  <a href="#overview" data-tab="overview">Live Overview</a>
-  <a href="#threats" data-tab="threats">Threats and Escalation <span id="threat-dot" class="tab-dot" hidden>new</span></a>
-  <a href="#assurance" data-tab="assurance">Assurance and Audit</a>
-  <a href="#logs" data-tab="logs">Logs and Receipts</a>
-</nav>
+<section class="attacker" id="attacker">
+  <p class="sim-label">SIMULATED · Atomic-style emulation · not an Atomic Red Team ICS test</p>
+  <div id="attacker-controls"></div>
+  <p id="attacker-note" class="muted"></p>
+</section>
+<div class="viewport">
 <section id="panel-overview" class="tab-panel">
   <section class="kpis" id="kpis" aria-label="Threat scenarios"></section>
   <section class="layout overview-grid">
-    <article class="panel"><div class="section-title"><h2>Dosing train</h2><span class="tag">Latest saved value</span></div><div id="flow" class="flow"></div><p class="muted" id="path-note"></p></article>
-    <article class="panel"><div class="section-title"><h2>Source status</h2><span class="tag">Original sample time</span></div><div id="sources"></div></article>
+    <article class="panel"><div class="section-title"><h2>Plant schematic</h2><span class="tag">Live saved values</span></div><div id="flow" class="flow"></div><p class="muted" id="path-note"></p></article>
+    <article class="panel"><div class="section-title"><h2>Alert timeline</h2><span class="tag">This run</span></div><div id="timeline"></div><h2 class="subhead">Sensor health</h2><div id="sources"></div></article>
+    <article class="panel feed-card"><div class="section-title"><h2>Normal activity</h2><span class="tag">Newest receipts</span></div><div id="feed"></div></article>
   </section>
 </section>
 <section id="panel-threats" class="tab-panel">
-  <div id="presenter" class="presenter"></div>
   <article class="panel alerts-card"><div class="section-title"><h2>Alerts</h2><span class="tag" id="alert-count"></span></div><div id="alerts" role="status">Waiting for saved checks.</div></article>
 </section>
 <section id="panel-assurance" class="tab-panel">
@@ -48,5 +58,8 @@
   <section class="panel"><h2>Validation and identity issues</h2><div id="errors">No recorded issues.</div></section>
   <section class="panel"><h2>Original receipt</h2><pre id="receipt">No receipt selected.</pre></section>
 </section>
-<footer>Educational simulation · fixes are recommendations and are not sent to the plant</footer>
+</div>
+<footer>Educational simulation · Atomic-style attacker · fixes are recommendations and are not sent to the plant</footer>
+</div>
+</div>
 </body></html>

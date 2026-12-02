@@ -321,7 +321,8 @@ def create_app(path=None):
     @app.get('/api/threats')
     def threats():
         report = incident_body()
-        return jsonify(run_id=report['run_id'], scenarios=report['findings'], coverage=report['coverage'],
+        return jsonify(run_id=report['run_id'], scenarios=report['findings'], evasions=report['evasions'],
+                       coverage=report['coverage'],
                        out_of_scope=report['out_of_scope'], disclaimer=report['disclaimer'],
                        meaning='Scenario status is the newest saved verdict for each named rule. Not seen means that rule has no row in this run.')
 

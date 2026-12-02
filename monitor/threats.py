@@ -141,22 +141,92 @@ OUT_OF_SCOPE = [
 ]
 
 
+EVASIONS = [
+    {
+        'id': 'EVASION-01',
+        'pairs_with': 'THREAT-01',
+        'title': 'Reporting stopped while the command stands',
+        'rule_id': 'evasion-reporting-blocked-v1',
+        'attack': [
+            _tech('T1562.006', 'Indicator Blocking'),
+            _tech('T1691.002', 'Block Operational Technology Message: Reporting Message', 'T0804'),
+        ],
+        'honesty': 'Enterprise T1562.006 is a Windows indicator-blocking technique. This alert is the ICS analogue: Sensor A went silent while plant feedback continued. It does not prove an EDR agent was stopped.',
+        'immediate_fix': [
+            'Treat Sensor A as silent. Do not fill the gap with a zero.',
+            'Keep using Sensor B and plant feedback until A publishes again.',
+            'Restore Sensor A only from the simulated plant controls after you have saved the receipts. This page will not do it.',
+        ],
+    },
+    {
+        'id': 'EVASION-02',
+        'pairs_with': 'THREAT-02',
+        'title': 'Sensors still look normal while delivery was cut',
+        'rule_id': 'evasion-sensors-miss-delivery-v1',
+        'attack': [
+            _tech('T1562.006', 'Indicator Blocking'),
+            _tech('T0832', 'Manipulation of View'),
+        ],
+        'honesty': 'The chlorine sensors sample modeled water, not the pump setting. They can match the model while delivery does not match the accepted feed. That is the gap DoseProof is for. It is not T1562.006 on a Windows host.',
+        'immediate_fix': [
+            'Compare accepted feed with actual delivery. Do not stop at the sensor cards.',
+            'Leave the simulated delivery factor alone until the discrepancy is recorded.',
+            'Download the incident report before reset.',
+        ],
+    },
+    {
+        'id': 'EVASION-03',
+        'pairs_with': 'THREAT-03',
+        'title': 'A good-quality flag on a false reading',
+        'rule_id': 'evasion-trusted-spoof-v1',
+        'attack': [
+            _tech('T1562.001', 'Impair Defenses: Disable or Modify Tools'),
+            _tech('T1692.002', 'Unauthorized Message: Reporting Message', 'T0856'),
+        ],
+        'honesty': 'T1562.001 is an enterprise technique about disabling or modifying security tools. Here the analogue is a sensor that still claims quality good after its reading was replaced. No endpoint agent was modified.',
+        'immediate_fix': [
+            'Do not trust a good quality flag by itself.',
+            'Compare the sample with modeled water and with Sensor B.',
+            'Clear the simulated spoof only after the receipts are saved. This page will not clear it.',
+        ],
+    },
+    {
+        'id': 'EVASION-04',
+        'pairs_with': 'THREAT-04',
+        'title': 'Desk channel silent while the setting moved',
+        'rule_id': 'evasion-audit-silent-v1',
+        'attack': [
+            _tech('T1562.006', 'Indicator Blocking'),
+            _tech('T0872', 'Indicator Removal on Host'),
+        ],
+        'honesty': 'Nothing was deleted from the database. The operator desk simply published no event for the new feed. T0872 here is the missing trail, not proof that a host log was wiped.',
+        'immediate_fix': [
+            'Treat the feed as unapproved.',
+            'Export the report before reset so the silent gap stays visible.',
+            'Do not edit the database to invent a command that was not sent.',
+        ],
+    },
+]
+
+
 def severity_for(status):
     return {'FAIL': 'high', 'UNVERIFIED': 'medium', 'PENDING': 'low', 'PASS': 'info'}.get(status, 'none')
 
 
 def scenario_view(scenario, finding):
-    """Merge one catalog entry with a saved verdict. No verdict stays Not seen."""
+    """Merge one catalog entry with a saved verdict. No verdict stays monitoring, not an alert."""
     view = {
         'id': scenario['id'],
         'title': scenario['title'],
-        'story': scenario['story'],
+        'story': scenario.get('story') or scenario.get('honesty'),
         'rule_id': scenario['rule_id'],
-        'also_rules': scenario['also_rules'],
-        'mapping_note': scenario['mapping_note'],
+        'also_rules': scenario.get('also_rules', []),
+        'mapping_note': scenario.get('mapping_note') or scenario.get('honesty'),
         'attack': scenario['attack'],
         'immediate_fix': list(scenario['immediate_fix']),
         'recommendations_only': True,
+        'pairs_with': scenario.get('pairs_with'),
+        'honesty': scenario.get('honesty') or scenario.get('mapping_note'),
     }
     if not finding:
         view.update(status='MONITORING', severity='none', confidence=None, urgency=None,

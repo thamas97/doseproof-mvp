@@ -1,71 +1,77 @@
-# Sequential live demo
+# Plant-floor demo
 
-Audience: Professor Leonid. One browser is enough. Use a second window only if the room display is mirrored and you want the desk sign-in off to the side.
+Audience: Professor Leonid. One browser is enough.
 
 URL: https://doseproof-mvp.onrender.com
 
+The plant on this page is simulated. The attacker control is an Atomic-style emulation: same shape as an Atomic Red Team test (technique, steps, expected detection, cleanup), run by this repo's simulator. Atomic Red Team publishes enterprise tests. These are not Atomic Red Team ICS tests, and nothing here touches real equipment. The buttons need no sign-in. The operator desk is still there for the three-person approval story, and it is not required for the four scenarios.
+
 ## Warm-up
 
-Open the site once before anyone sits down. A free Render service that has been idle takes about a minute to wake. After it answers, leave it on Live Overview until the four threat tiles are green. That first minute is the host, not a failed check.
+Open the site once before anyone sits down. A free Render service that has been idle takes about a minute to wake. After it answers, stay on Live Overview. The plant keeps publishing on its own: pump state, flow, residual, and both sensors move without a click. Wait until the four threat tiles say PASS.
 
-Sign in on the operator desk as `tranos` / `demo-operator`, then return to the evidence desk. The Threats tab stays locked until that session exists. A viewer who is not signed in can watch and cannot press the triggers.
-
-## 0:00 Baseline — Live Overview
+## 0:00 The plant is already running — Live Overview
 
 Tab: **Live Overview** (`#overview`).
 
-Say: DoseProof is watching copies from a simulated plant. This page cannot send a command. The four tiles are green because the saved feed, delivery, and both sensors agree, and nobody has sent an unapproved command. Monitoring, before the first sample, is not an alert.
+Say: This is a chemical-feed console for a simulated water plant. DoseProof only reads saved copies. It cannot send a dosing command. The yellow line says the attacker is simulated and Atomic-style. The four tiles are green because feed, delivery, and both sensors agree, and no unapproved command is in this run.
 
-The audience should see four PASS tiles, an empty alert list on the Threats tab, and a green donut on Assurance.
+Point at the plant schematic, the sensor-health table, and the normal-activity feed. Those numbers are the latest saved samples, not typed-in metrics.
 
-## 1:00 THREAT-01 — Threats and Escalation
+## 1:00 Attacker enters — THREAT-01 — Threats and Escalation
 
 Tab: **Threats and Escalation** (`#threats`).
 
-Click **THREAT-01 Unauthorized command**. The other three triggers go dull until reset.
+Click **THREAT-01 Command**. The other three go dull. Only one scenario runs at a time.
 
-Say: Tranos is a real operator account. He just sent 20 mg/s with no approver. The account was valid. The command was not.
+Say: A valid operator account sends 20 mg/s with no approver. That is T1692.001 Unauthorized Message: Command Message, which used to be T0855. Then Sensor A stops reporting while the plant and Sensor B continue. That second card is the evasion: reporting blocked, an ICS analogue of T1562.006 Indicator Blocking. It is not a Windows EDR test.
 
-The audience should see the THREAT-01 tile flip to FAIL, a red mark on the tab if you are still on Overview, and the finding open: evidence receipts, T1692.001 (classic T0855), severity high, confidence separate from urgency, and the immediate-fix list. Say the fixes are advice. Nothing on this page is sent to the plant. Read the line that says how many seconds after the button, and the step.
+The audience should see THREAT-01 FAIL and EVASION-01 FAIL, each with a technique link, what we saw, what this does not prove, and an immediate fix. Say the fix is advice. Nothing on this page is sent to the plant. Read the seconds-after-the-attacker-step line.
 
-## 2:15 Reset — Live Overview
+Mapping note, if asked: T0836 Modify Parameter is a different technique. It is not the name of this command-message case.
 
-Click **Reset to baseline**.
+## 2:00 Attacker leaves — Live Overview
 
-Say: This starts a new run. The run we just watched is still in the dropdown, and its incident report still downloads.
+Click **Attacker leaves**.
 
-Tab: **Live Overview**. Wait until the four tiles are green again and the alert list is empty.
+Say: Cleanup starts a new run and the plant runs normally again. The run we just watched stays in the dropdown, and its report still downloads.
 
-## 3:00 THREAT-02
+Tab: **Live Overview**. Wait until the four tiles are PASS and the timeline is empty.
 
-Tab: **Threats and Escalation**. Click **THREAT-02 Cut delivery in half**.
+## 2:30 THREAT-02 — Threats and Escalation
 
-Say: The accepted setting stays put. What the pump delivers is cut in half. Those are different facts.
+Tab: **Threats and Escalation**.
 
-The audience should see only THREAT-02 go FAIL. The finding names the two mg/s numbers.
+Click **THREAT-02 Delivery**.
 
-## 3:45 Reset, then THREAT-03
+Say: Actual delivery is cut in half. The chlorine sensors still match the model, so a sensor-only view looks fine. The threat is T0836 Modify Parameter. The evasion card is the hidden cut: sensors agree while delivery does not. That is an analogue of indicator blocking, not the enterprise test itself.
 
-Reset to baseline. Confirm Overview is green.
+Open the immediate fix. Then click **Attacker leaves** and wait for green tiles on **Live Overview**.
 
-Tab: **Threats and Escalation**. Click **THREAT-03 Spoof Sensor A**.
+## 4:00 THREAT-03 — Threats and Escalation
 
-Say: Sensor A now reports 5 mg/L. Sensor B is still reading the model. The check fails because the good-quality sample does not match the water.
+Click **THREAT-03 Spoof**.
 
-## 4:30 Reset, then THREAT-04
+Say: Sensor A reports 5.00 mg/L and still says quality good. The model and Sensor B do not. The technique is T1692.002 Unauthorized Message: Reporting Message, classic T0856. The evasion is trusting that good flag, an analogue of T1562.001 Impair Defenses: Disable or Modify Tools. No endpoint agent was modified.
 
-Reset to baseline. Confirm Overview is green.
+Show the fix. Click **Attacker leaves**. Confirm **Live Overview** is green.
 
-Click **THREAT-04 Conceal a setting**.
+## 5:30 THREAT-04 — Threats and Escalation
 
-Say: Plant feedback now shows 30 mg/s and there is no command and no approval for that number. The trail is missing. That is the detection.
+Click **THREAT-04 Silent setting**.
 
-## 5:30 Close
+Say: The accepted feed moves to 30 mg/s and the operator desk publishes nothing. The threat check is the concealed setting. The evasion is the silent audit channel, an analogue of T1562.006 and of T0872 Indicator Removal on Host. Nothing was deleted from the database.
 
-Reset once more if you want the room to leave on a green board.
+Official name, if asked: T1691.002 is Block Operational Technology Message: Reporting Message (classic T0804). It is not "unauthorized change," and it is not this silent-setting case. T1692.001 stays on the command in THREAT-01.
 
-Optional, not required: **Approved control case** on a quiet baseline. It records Emmanuel requesting, Thabani approving, and Tranos executing 20 mg/s. The control tile stays quiet until step 8, then PASS. Say PASS means those copies agree. It does not certify water.
+Show the fix. Click **Attacker leaves**.
 
-Open **Assurance and Audit** for the donut, the sensor chart, and the JSON, Markdown, or print report. Open **Logs and Receipts** if someone asks to see the raw row. The log scrolls inside its card.
+## 7:00 Assurance and Logs
 
-Out of scope, in one sentence: public-facing exploit, firmware, and network sniffing are not in this model. The observer refusing writes, and this page having no command button, are the passive boundary.
+Tab: **Assurance and Audit** (`#assurance`). Open the print view or the Markdown report for the run you want. Evasion alerts and their fixes are in that report. The disclaimer says the fixes are not sent to the plant.
+
+Tab: **Logs and Receipts** (`#logs`). Open one original receipt. Say the ages and values come from saved events.
+
+## If the site was asleep
+
+The first response after a long idle is the host waking up, about a minute. Reload once. The database on the free host is empty after sleep or a redeploy, so the plant builds a new baseline by itself. Do not describe that empty minute as a failed check.

@@ -62,7 +62,7 @@ def test_actual_generated_events_are_traceable_through_all_stages(clients, path)
     assert all(s['state'] == 'fresh' for s in api.get('/api/sources').json['items'])
     # Sensor consistency plus the three baseline threat checks. No invented approval.
     with open_read_only(path) as conn:
-        assert conn.execute('SELECT count(*) FROM linked_evidence').fetchone()[0] == 4
+        assert conn.execute('SELECT count(*) FROM linked_evidence').fetchone()[0] == 8
         assert conn.execute('SELECT count(*) FROM source_health').fetchone()[0] == 3
     # A new API instance observes the same persisted IDs after connection restart.
     assert api_app(path).test_client().get('/api/events').json == api.get('/api/events').json
@@ -112,13 +112,15 @@ def test_later_conflict_invalidates_supported_result_and_replay_cannot_hide_it(c
     collector,api=clients
     events=generated()
     for event in events:post(collector,event)
-    assert api.get('/api/findings').json['items'][0]['status']=='PASS'
+    def sensor_status():
+        return next(item['status'] for item in api.get('/api/findings?limit=20').json['items'] if item['rule_id']=='sensor-model-consistency-v1')
+    assert sensor_status()=='PASS'
     changed=json.loads(json.dumps(events[1]));changed['payload']['value']+=0.4
     changed['sim_step'] += step_shift
     assert post(collector,changed).status_code==409
-    assert api.get('/api/findings').json['items'][0]['status']=='UNVERIFIED'
+    assert sensor_status()=='UNVERIFIED'
     post(collector,events[1])
-    assert api.get('/api/findings').json['items'][0]['status']=='UNVERIFIED'
+    assert sensor_status()=='UNVERIFIED'
 
 
 def test_startup_rechecks_a_conflict_retained_by_an_older_collector(clients, path):
@@ -161,7 +163,8 @@ def test_rules_explain_disagreement_or_uncertainty(clients, quality, delta, resu
     events[1]['payload']['quality']=quality
     events[1]['payload']['value']+=delta
     for e in events: assert post(collector,e).status_code==201
-    assert api.get('/api/findings').json['items'][0]['status']==result
+    found = next(item for item in api.get('/api/findings?limit=20').json['items'] if item['rule_id']=='sensor-model-consistency-v1')
+    assert found['status']==result
 
 
 def test_old_sample_is_not_made_fresh_by_recent_collection(clients):

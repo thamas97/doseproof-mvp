@@ -67,8 +67,9 @@ def _worker(plant, user, mode: str) -> None:
             plant.demo_message = f'Approved control is running on {plant.run_id}.'
         elif mode == 'unauthorized':
             _unauthorized(plant, user)
+            _on_loop(plant, lambda: _silence_sensor_a(plant))
             _on_loop(plant, lambda: _resume(plant))
-            plant.demo_message = 'THREAT-01 command sent.'
+            plant.demo_message = 'THREAT-01 command sent. Sensor A reporting is suppressed.'
         else:
             _on_loop(plant, lambda: _ACTIONS[mode](plant, user))
             _on_loop(plant, lambda: _resume(plant))
@@ -133,12 +134,15 @@ def _arm_spoof(plant, user) -> None:
 
 
 def _arm_conceal(plant, user) -> None:
+    """Move the feed with no desk event so the audit channel is actually silent."""
+    del user
     plant.model.delivery_factor = 1.0
     plant.model.set_accepted_feed(30.0)
     plant.model.set_requested_feed(30.0)
-    plant._record_scenario(
-        user, 'concealed_setting', 'dosing-pump-1',
-        'THREAT-04 classroom demo: accepted feed moved to 30 mg/s with no command and no approval.')
+
+
+def _silence_sensor_a(plant) -> None:
+    plant.sensor_a.suppressed = True
 
 
 def _approved(plant) -> None:

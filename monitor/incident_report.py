@@ -7,7 +7,7 @@ fix that is shown to a person. DoseProof does not run the fix.
 from html import escape
 import json
 
-from monitor.threats import COVERAGE, OUT_OF_SCOPE, SCENARIOS, scenario_view
+from monitor.threats import COVERAGE, EVASIONS, OUT_OF_SCOPE, SCENARIOS, scenario_view
 
 DISCLAIMER = (
     'Recommendations only. DoseProof does not send these actions to the plant. '
@@ -23,16 +23,19 @@ def build_incident(run_id, findings):
         if rule_id:
             by_rule[rule_id] = finding
     items = [scenario_view(scenario, by_rule.get(scenario['rule_id'])) for scenario in SCENARIOS]
+    evasions = [scenario_view(item, by_rule.get(item['rule_id'])) for item in EVASIONS]
     counts = {}
-    for item in items:
+    for item in items + evasions:
         counts[item['status']] = counts.get(item['status'], 0) + 1
     return {
         'report_type': 'doseproof-incident',
         'adapted_from': 'thamas97/verimetry verimetry/report.py playbook, MITRE badges, and evidence digest',
         'run_id': run_id,
         'disclaimer': DISCLAIMER,
+        'emulation': 'atomic-style',
         'counts': counts,
         'findings': items,
+        'evasions': evasions,
         'coverage': COVERAGE,
         'out_of_scope': OUT_OF_SCOPE,
     }
@@ -76,6 +79,21 @@ def render_markdown(report):
                 )
         else:
             lines.append('- No supporting receipt in this run.')
+        lines.append('')
+        lines.append('Immediate fix (recommendations only):')
+        for index, step in enumerate(item['immediate_fix'], start=1):
+            lines.append(f"{index}. {step}")
+        lines.append('')
+    lines.append('## Defense-evasion alerts')
+    lines.append('')
+    for item in report.get('evasions') or []:
+        if item['status'] != 'FAIL':
+            continue
+        lines.append(f"### {item['id']} {item['title']}")
+        lines.append('')
+        lines.append(item['what_happened'])
+        lines.append('')
+        lines.append(item.get('honesty') or '')
         lines.append('')
         lines.append('Immediate fix (recommendations only):')
         for index, step in enumerate(item['immediate_fix'], start=1):
@@ -136,6 +154,16 @@ def render_html(report):
             f"<h3>Evidence</h3><ul>{evidence}</ul>"
             f"<h3>Immediate fix</h3><p>Recommendations only. Nothing here is sent to the plant.</p><ol>{fixes}</ol>"
             '</article>'
+        )
+    parts.append('<h2>Defense-evasion alerts</h2>')
+    for item in report.get('evasions') or []:
+        fixes = ''.join(f'<li>{escape(step)}</li>' for step in item['immediate_fix'])
+        parts.append(
+            '<article>'
+            f"<h2>{escape(item['id'])} {escape(item['title'])}</h2>"
+            f"<p><span class=\"pill\">{escape(item['status'])}</span> {escape(item['what_happened'])}</p>"
+            f"<p>{escape(item.get('honesty') or '')}</p>"
+            f"<h3>Immediate fix</h3><ol>{fixes}</ol></article>"
         )
     parts.append('<h2>Out of scope</h2><ul>')
     for item in report['out_of_scope']:

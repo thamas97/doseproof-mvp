@@ -9,8 +9,10 @@ Security basics used here:
 
 from __future__ import annotations
 
+import json
 import os
 import secrets
+from pathlib import Path
 from typing import Callable
 
 from flask import Flask, abort, jsonify, redirect, render_template_string, request, session, url_for
@@ -127,6 +129,8 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
 
     @app.before_request
     def check_csrf():
+        if request.path.startswith('/attacker'):
+            return None
         if request.method == "POST":
             sent = request.form.get("csrf", "")
             if not sent or not secrets.compare_digest(sent, session.get("csrf", "")):
@@ -227,6 +231,49 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
         run = run_state() if run_state else (None, None)
         return jsonify(ok=True, message=message, run_id=run[0], active_threat=info.get('active_threat'),
                        triggered_at_utc=info.get('triggered_at_utc'))
+
+    @app.get('/attacker/status')
+    def attacker_status():
+        info = scenario_state() if scenario_state else {}
+        run = run_state() if run_state else (None, None)
+        return jsonify(simulated=True, emulation='atomic-style', run_id=run[0],
+                       active_threat=info.get('active_threat'),
+                       demo_message=info.get('demo_message') or '',
+                       honesty='Atomic-style emulation on a simulated plant. Not an Atomic Red Team ICS test.')
+
+    @app.post('/attacker/run')
+    def attacker_run():
+        """Simulated attacker. No sign-in. Does not command real equipment."""
+        if control is None or run_state is None:
+            abort(404)
+        body = request.get_json(silent=True) or {}
+        scenario = body.get('scenario') or request.form.get('scenario') or ''
+        action = {
+            'THREAT-01': 'demo_unauthorized',
+            'THREAT-02': 'demo_delivery',
+            'THREAT-03': 'demo_spoof',
+            'THREAT-04': 'demo_conceal',
+            'reset': 'demo_reset',
+            'cleanup': 'demo_reset',
+        }.get(scenario)
+        if action is None:
+            return jsonify(ok=False, error='unknown scenario', emulation='atomic-style'), 400
+        run_id, _paused = run_state()
+        try:
+            message = control(USERS['tranos'], action, run_id)
+        except DeskError as exc:
+            return jsonify(ok=False, error=str(exc), emulation='atomic-style'), 409
+        info = scenario_state() if scenario_state else {}
+        run_id, _paused = run_state()
+        return jsonify(ok=True, message=message, scenario=scenario, run_id=run_id,
+                       active_threat=info.get('active_threat'), simulated=True,
+                       emulation='atomic-style',
+                       honesty='Not an Atomic Red Team ICS test. The plant is simulated.')
+
+    @app.get('/attacker/catalog')
+    def attacker_catalog():
+        catalog = json.loads((Path(__file__).resolve().parents[1] / 'attacker' / 'atomics.json').read_text(encoding='utf-8'))
+        return jsonify(catalog)
 
     @app.post('/simulation/lab-unapproved')
     def execute_lab():
