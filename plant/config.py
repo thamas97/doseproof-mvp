@@ -69,11 +69,13 @@ class ServiceSettings:
 def load_service_settings() -> ServiceSettings:
     host = os.environ.get("MVP_BIND_HOST", "127.0.0.1")
     collector_port = int(os.environ.get("MVP_COLLECTOR_PORT", "5001"))
+    evidence_env = os.environ.get("MVP_EVIDENCE_DIR")
+    evidence_dir = Path(evidence_env).resolve() if evidence_env else (ROOT / "evidence")
     return ServiceSettings(
         bind_host=host,
         observer_port=int(os.environ.get("MVP_OBSERVER_PORT", "1502")),
         controller_port=int(os.environ.get("MVP_CONTROLLER_PORT", "1503")),
         desk_port=int(os.environ.get("MVP_DESK_PORT", "5000")),
         collector_url=f"http://{host}:{collector_port}/intake/events",
-        evidence_dir=ROOT / "evidence",
+        evidence_dir=evidence_dir,
     )

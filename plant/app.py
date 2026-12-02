@@ -32,7 +32,7 @@ from plant.config import load_baseline, load_service_settings
 from plant.controller import CommandRegistry, ControllerServer, PendingCommand
 from plant.desk import Desk, DeskError
 from plant.desk_web import create_desk_app
-from plant.events import EventFactory, Publisher, plant_feedback, sensor_observation
+from plant.events import EventFactory, Publisher, plant_feedback, sensor_observation, source_heartbeat
 from plant.model import PlantModel
 from plant.observer import ObserverServer, build_snapshot
 from plant.sensors import SensorAdapter
@@ -54,13 +54,20 @@ class Plant:
         self.sensor_b = SensorAdapter(self.baseline.sensor_b)
         self.ack_counter = 0
         self.paused = False
+        self.sensor_a_suppressed = False
+        self.active_threat: str | None = None
+        self.triggered_at_utc: str | None = None
+        self.scenario_note: str = ""
+        self._tick_lock = threading.RLock()
         run_dir = self.settings.evidence_dir / self.run_id
         self.events = EventFactory(self.run_id)
         self.publisher = Publisher(self.settings.collector_url, run_dir / "plant-source-records.jsonl")
-        # Resume older run outboxes too; their producer IDs/timestamps remain intact.
-        self.replay_publishers = [Publisher(self.settings.collector_url, path)
-                                  for path in self.settings.evidence_dir.glob('*/plant-source-records.jsonl')
-                                  if path.parent != run_dir]
+        # Resume only older run outboxes with unsent records; their threads exit once caught up.
+        self.replay_publishers = [
+            Publisher(self.settings.collector_url, path, stop_when_caught_up=True)
+            for path in self.settings.evidence_dir.glob('*/plant-source-records.jsonl')
+            if path.parent != run_dir and Publisher.has_pending_records(path)
+        ]
         self.observer = ObserverServer(self.settings.bind_host, self.settings.observer_port)
         self.registry = CommandRegistry()
         self.controller = ControllerServer(
@@ -69,25 +76,69 @@ class Plant:
         self.desk = Desk(self._desk_emit, self._send_command, run_dir / "desk-audit.jsonl", lab_mode=lab_mode)
 
     # --- plant tick ------------------------------------------------------------------------
-    def tick(self) -> list[int]:
+    def tick_unlocked(self) -> list[int]:
         state = self.model.step()
-        a = self.sensor_a.sample(state.modeled_residual_mg_l, state.sim_step)
+        a = None if self.sensor_a_suppressed else self.sensor_a.sample(state.modeled_residual_mg_l, state.sim_step)
         b = self.sensor_b.sample(state.modeled_residual_mg_l, state.sim_step)
         snapshot = build_snapshot(
-            state, a, b, a.quality, b.quality,
+            state, self.sensor_a.last_sample, b,
+            self.sensor_a.quality(state.sim_step), self.sensor_b.quality(state.sim_step),
             self.sensor_a.age_steps(state.sim_step), self.sensor_b.age_steps(state.sim_step),
             self.ack_counter,
         )
         self.observer.update(snapshot)
-        for event in (plant_feedback(self.events, state), sensor_observation(self.events, a),
-                      sensor_observation(self.events, b)):
-            self.publisher.publish(event)
+        self.publisher.publish(plant_feedback(self.events, state))
+        if a is not None:
+            self.publisher.publish(sensor_observation(self.events, a))
+        self.publisher.publish(sensor_observation(self.events, b))
         log.info(
-            "step %d  flow %.2f L/s  accepted %.2f mg/s  delivery %.2f mg/s  residual %.4f  A %.3f  B %.3f",
+            "step %d  flow %.2f L/s  accepted %.2f mg/s  delivery %.2f mg/s  residual %.4f  A %s  B %.3f",
             state.sim_step, state.flow_l_s, state.accepted_feed_mg_s, state.actual_delivery_mg_s,
-            state.modeled_residual_mg_l, a.value_mg_l, b.value_mg_l,
+            state.modeled_residual_mg_l,
+            f'{a.value_mg_l:.3f}' if a else
+            f'missing (age {self.sensor_a.age_steps(state.sim_step)}, {self.sensor_a.quality(state.sim_step)})',
+            b.value_mg_l,
         )
         return snapshot
+
+    def tick(self) -> list[int]:
+        with self._tick_lock:
+            return self.tick_unlocked()
+
+    def reset_run_unlocked(self, *, start_paused: bool = True) -> str:
+        run_id = new_run_id()
+        run_dir = self.settings.evidence_dir / run_id
+        publisher = Publisher(self.settings.collector_url, run_dir / 'plant-source-records.jsonl')
+        self.publisher.stop_when_caught_up = True
+        self.replay_publishers.append(self.publisher)
+        self.run_id, self.events, self.publisher = run_id, EventFactory(run_id), publisher
+        self.model.reset()
+        self.sensor_a.reset()
+        self.sensor_b.reset()
+        self.sensor_a_suppressed = False
+        self.active_threat = None
+        self.triggered_at_utc = None
+        self.scenario_note = ""
+        self.ack_counter = 0
+        self.observer.clear()
+        self.desk.reset_for_run(run_dir / 'desk-audit.jsonl')
+        self.paused = start_paused
+        return run_id
+
+    def run_scenario(self, scenario_id: str, actor_id: str = "tranos") -> dict:
+        from plant.scenarios import execute_live_scenario
+        return execute_live_scenario(
+            self,
+            scenario_id,
+            actor_id=actor_id,
+            use_controller=(self.controller.server is not None),
+        )
+
+    def scenario_status(self) -> dict:
+        from plant.scenarios import SCENARIO_CATALOG, _status_payload
+        payload = _status_payload(self, self.active_threat or "BASELINE", self.scenario_note or "Plant running normally.")
+        payload["catalog"] = SCENARIO_CATALOG
+        return payload
 
     # --- operator side ---------------------------------------------------------------------
     def _desk_emit(self, event_type: str, payload: dict, change_id: str) -> dict:
@@ -128,7 +179,7 @@ class Plant:
 
     def _control_run(self, user, action, expected_run):
         """Called on the plant loop, between ticks and controller writes."""
-        with self.desk._lock:
+        with self._tick_lock, self.desk._lock:
             if user.role != 'operator':
                 self.desk._refuse(user, action, 'Only the operator can control the simulation run.')
             if expected_run != self.run_id:
@@ -136,25 +187,35 @@ class Plant:
             if action == 'reset':
                 if self.desk._in_flight:
                     self.desk._refuse(user, action, 'Wait for the current command to finish before resetting.')
-                run_id = new_run_id()
-                run_dir = self.settings.evidence_dir / run_id
-                publisher = Publisher(self.settings.collector_url, run_dir / 'plant-source-records.jsonl')
-                self.replay_publishers.append(self.publisher)
-                self.run_id, self.events, self.publisher = run_id, EventFactory(run_id), publisher
-                self.model.reset()
-                self.sensor_a.reset()
-                self.sensor_b.reset()
-                self.ack_counter = 0
-                self.observer.clear()
-                self.desk.requests.clear()
-                self.desk.audit_path = run_dir / 'desk-audit.jsonl'
-                self.paused = True
+                self.reset_run_unlocked(start_paused=True)
             elif action in ('pause', 'resume'):
                 self.paused = action == 'pause'
+                self.publisher.publish(source_heartbeat(
+                    self.events, 'plant-model', self.model.sim_step,
+                    'paused' if self.paused else 'running',
+                    f'Operator {user.user_id} selected {action}',
+                ))
+            elif action in ('stop-pump', 'suppress-a'):
+                if not self.desk.lab_mode:
+                    self.desk._refuse(user, action, 'Enable local lab mode before applying a demo fault.')
+                if (action == 'stop-pump' and not self.model.pump_running or
+                        action == 'suppress-a' and self.sensor_a_suppressed):
+                    self.desk._refuse(user, action, 'This fault is already active. Reset to clear it.')
+                self._desk_emit('lab_action', {
+                    'actor_id': user.user_id, 'action': action,
+                    'equipment_id': 'dosing-pump-1' if action == 'stop-pump' else 'contact-tank',
+                    'reason': 'Labelled demo fault. Reset clears it.',
+                }, 'chg-' + uuid.uuid4().hex[:12])
+                if action == 'stop-pump':
+                    self.model.set_pump_running(False)
+                else:
+                    self.sensor_a_suppressed = True
             else:
                 self.desk._refuse(user, action, 'Unknown simulation control.')
             state = 'paused' if self.paused else 'running'
             self.desk._audit(user, action, 'recorded', f'{self.run_id} is {state}')
+            if action in ('stop-pump', 'suppress-a'):
+                return f'Lab fault {action} recorded for {self.run_id}. Reset clears it.'
             return f'{self.run_id} is {state}.'
 
     # --- run -------------------------------------------------------------------------------
@@ -172,8 +233,14 @@ class Plant:
                 future.cancel()
                 raise DeskError('Simulation control outcome could not be confirmed. Reload the desk.') from exc
 
-        app = create_desk_app(self.desk, self.model.state, control=control,
-                              run_state=lambda: (self.run_id, self.paused))
+        app = create_desk_app(
+            self.desk,
+            self.model.state,
+            control=control,
+            run_state=lambda: (self.run_id, self.paused),
+            run_scenario=self.run_scenario,
+            scenario_status=self.scenario_status,
+        )
         server = make_server(self.settings.bind_host, self.settings.desk_port, app, threaded=True)
         threading.Thread(target=server.serve_forever, name="operator-desk", daemon=True).start()
         log.info("Operator desk on http://%s:%d", self.settings.bind_host, self.settings.desk_port)

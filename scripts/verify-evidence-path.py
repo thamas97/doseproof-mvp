@@ -53,7 +53,8 @@ def main():
     db = output / 'doseproof.db'
     collector_port, api_port = free_port(), args.api_port or free_port()
     desk_port, controller_port, observer_port = free_port(), free_port(), free_port()
-    collector, collector_thread = start(collector_app(db), collector_port)
+    collector_flask = collector_app(db)
+    collector, collector_thread = start(collector_flask, collector_port)
     api, api_thread = start(api_app(db), api_port)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -68,9 +69,11 @@ def main():
             with exc:
                 return exc.code, json.loads(exc.read())
 
+    evidence_dir = output / 'evidence'
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', MVP_BIND_HOST='127.0.0.1',
                MVP_COLLECTOR_PORT=str(collector_port), MVP_DESK_PORT=str(desk_port),
-               MVP_CONTROLLER_PORT=str(controller_port), MVP_OBSERVER_PORT=str(observer_port))
+               MVP_CONTROLLER_PORT=str(controller_port), MVP_OBSERVER_PORT=str(observer_port),
+               MVP_EVIDENCE_DIR=str(evidence_dir))
     log = (output / 'plant.log').open('w', encoding='utf-8')
     plant = subprocess.Popen([sys.executable, 'plant/app.py'], cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
 
@@ -89,15 +92,17 @@ def main():
         initial = wait_for(6)
         initial_count = len(initial['items'])
         stop(collector, collector_thread)
+        collector_flask.extensions['close_store']()
         time.sleep(2.5)  # Plant remains running and spools original events.
-        collector, collector_thread = start(collector_app(db), collector_port)
+        collector_flask = collector_app(db)
+        collector, collector_thread = start(collector_flask, collector_port)
         captured = wait_for(initial_count + 9)
         run_id = captured['run_id']
         findings = request('/api/findings?limit=10')[1]
         sources = request('/api/sources')[1]
         first = captured['items'][0]
         receipt = request('/api/receipts/' + first['receipt_id'])[1]
-        source_file = ROOT / 'evidence' / run_id / 'plant-source-records.jsonl'
+        source_file = evidence_dir / run_id / 'plant-source-records.jsonl'
         source_bytes = source_file.read_bytes()
         lines = {json.loads(line)['event_id']:line for line in source_bytes.splitlines() if line}
         original = base64.b64decode(receipt['original_body_base64'])
@@ -134,7 +139,7 @@ def main():
         try: plant.wait(timeout=5)
         except subprocess.TimeoutExpired: plant.kill(); plant.wait(timeout=5)
         log.close()
-        stop(collector, collector_thread); stop(api, api_thread)
+        stop(collector, collector_thread); collector_flask.extensions['close_store'](); stop(api, api_thread)
 
 
 if __name__ == '__main__':

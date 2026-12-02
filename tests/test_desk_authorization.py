@@ -187,7 +187,9 @@ def test_controller_refuses_expired_pending_command():
 
 
 def test_approved_change_runs_through_private_controller(tmp_path):
-    settings = ServiceSettings("127.0.0.1", 15022, 15023, 15024, "http://127.0.0.1:9/none", tmp_path)
+    from tests.support import free_port
+    controller_port = free_port()
+    settings = ServiceSettings("127.0.0.1", free_port(), controller_port, free_port(), "http://127.0.0.1:9/none", tmp_path)
     plant = Plant(run_id="test-run", settings=settings)
     loop = asyncio.new_event_loop()
     task = loop.create_task(plant.controller.serve())
@@ -208,7 +210,7 @@ def test_approved_change_runs_through_private_controller(tmp_path):
         assert plant.model.residual_mg_l == pytest.approx(1.0)
 
         # a rogue write (not registered by the desk) is refused and changes nothing
-        rogue = ModbusTcpClient("127.0.0.1", port=15023)
+        rogue = ModbusTcpClient("127.0.0.1", port=controller_port)
         rogue.connect()
         assert rogue.write_registers(0, [999, 3000], device_id=1).exception_code == ExcCodes.ILLEGAL_VALUE
         assert rogue.write_register(1, 3000, device_id=1).exception_code == ExcCodes.ILLEGAL_VALUE

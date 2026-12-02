@@ -62,6 +62,11 @@ class PlantModel:
     def set_pump_running(self, running: bool) -> None:
         self.pump_running = running
 
+    def set_delivery_factor(self, factor: float) -> None:
+        if factor < 0.0 or factor > 2.0:
+            raise ValueError("delivery_factor must be between 0.0 and 2.0")
+        self.delivery_factor = float(factor)
+
     # --- one simulation step -----------------------------------------------------
     def step(self) -> PlantState:
         self.sim_step += 1

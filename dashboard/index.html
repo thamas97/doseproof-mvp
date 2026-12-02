@@ -1,10 +1,390 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DoseProof • Evidence desk</title><link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script></head>
-<body><header><div><span class="eyebrow">DOSEPROOF / LOCAL SIMULATION</span><h1>Follow the evidence.</h1><p>From modeled water to a saved, explainable observation.</p></div><div class="boundary">READ-ONLY MONITORING<br><small>No treatment controls</small></div></header>
-<main><section class="toolbar"><label>Captured run <select id="run"><option value="">Waiting for captured events</option></select></label><p id="connection" role="status">Connecting to evidence storage…</p></section>
-<aside id="alerts" role="status">Waiting for source health.</aside><section class="cards" id="sources" aria-label="Source observations"></section>
-<section class="panel"><div class="section-title"><div><span class="eyebrow">EXPLAINED CHECK</span><h2>What does the evidence support?</h2></div><span class="tag">Sensor ↔ modeled water</span></div><div id="finding">No saved finding yet. Waiting for a complete same-step observation set.</div><p class="muted">A consistency PASS is historical evidence for one step. It does not establish approval, current source health or drinking-water safety. A/B share the model and laptop.</p></section>
-<section class="panel"><div class="section-title"><h2>Saved event trail</h2><span class="muted">Latest 30 records · refresh every 2 seconds</span></div><div class="scroll"><table><thead><tr><th>Source / event</th><th>Step</th><th>Original sample time</th><th>Collector receipt time</th><th>Evidence</th></tr></thead><tbody id="events"></tbody></table></div></section>
-<section class="panel"><h2>Validation and identity issues</h2><p class="muted">Rejected originals remain in storage. This list covers all runs because malformed input may have no trustworthy run ID.</p><div id="errors">No recorded issues.</div></section>
-<section class="panel"><h2>Original receipt</h2><p class="muted">Select an evidence link to inspect the saved bytes and collection metadata.</p><pre id="receipt">No receipt selected.</pre></section>
-<footer>Educational simulation · evidence API reads SQLite only · approval and equipment-fault assurance rules remain pending</footer></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DoseProof SOC · OT Defense-Evasion Telemetry</title>
+  <meta name="description" content="Passive out-of-band OT security monitoring and defense-evasion correlation console for simulated water chlorination.">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <div class="soc-shell">
+    <!-- Persistent Top Command Bar -->
+    <header class="cmd-bar">
+      <div class="cmd-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L4 5v6c0 5.25 3.4 9.9 8 11 4.6-1.1 8-5.75 8-11V5l-8-3z"/>
+            <path d="M7.5 12h2.2l1.3-3 2 6 1.3-3h2.2"/>
+          </svg>
+        </span>
+        <div class="brand-copy">
+          <div class="brand-title-row">
+            <h1>DOSEPROOF</h1>
+            <span class="passive-tag" title="Port 5002 refuses POST/PUT/PATCH/DELETE (405) and holds zero plant command credentials">PASSIVE · GET-ONLY</span>
+          </div>
+          <span class="brand-sub">OT Defense-Evasion SOC · Water Chlorination Monitor</span>
+        </div>
+      </div>
+
+      <div class="cmd-posture">
+        <span id="global-status" class="posture-badge tone-muted" role="status">WAITING FOR EVIDENCE</span>
+        <span id="sync-meta" class="sync-meta">Connecting to read-only vault…</span>
+      </div>
+
+      <div class="cmd-controls">
+        <label class="run-picker" for="run-select">
+          <span>RUN</span>
+          <select id="run-select" aria-label="Captured run">
+            <option value="">Waiting for captured events</option>
+          </select>
+        </label>
+        <button id="poll-toggle" class="btn-ghost" type="button" title="Pause or resume 1.5s read-only polling">Live: ON</button>
+        <a id="link-report-md" class="btn-ghost" href="/api/report?format=md" target="_blank" rel="noopener">Report .MD</a>
+        <a id="link-report-json" class="btn-ghost" href="/api/report?format=json" target="_blank" rel="noopener">Report .JSON</a>
+      </div>
+    </header>
+
+    <!-- Persistent 4-Tab Workspace Bar -->
+    <nav class="tab-bar" id="soc-tabs" aria-label="SOC workspaces" role="tablist">
+      <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="overview" id="tab-btn-overview">
+        <span class="tab-num">01</span>
+        <span>Live SOC Overview</span>
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="threats" id="tab-btn-threats">
+        <span class="tab-num">02</span>
+        <span>Threats, Evasion &amp; Escalation</span>
+        <span class="tab-badge" id="tab-threat-count" hidden>0</span>
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="assurance" id="tab-btn-assurance">
+        <span class="tab-num">03</span>
+        <span>Assurance &amp; MITRE Matrix</span>
+      </button>
+      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="logs" id="tab-btn-logs">
+        <span class="tab-num">04</span>
+        <span>Event Logs &amp; Receipts</span>
+        <span class="tab-badge tone-amber" id="tab-error-count" hidden>0</span>
+      </button>
+      <div class="tab-bar-spacer"></div>
+      <div class="tab-vault-meta" id="vault-stats">
+        <span>Raw: <b id="stat-raw">0</b></span>
+        <span>Norm: <b id="stat-norm">0</b></span>
+        <span>Verdicts: <b id="stat-verdicts">0</b></span>
+        <span>Errors: <b id="stat-errors">0</b></span>
+      </div>
+    </nav>
+
+    <!-- Zero-Scroll Main Workspace Viewport -->
+    <main class="soc-viewport">
+      <!-- ==================== TAB 01: LIVE SOC OVERVIEW ==================== -->
+      <section class="tab-panel active" id="panel-overview" data-tab-panel="overview" role="tabpanel">
+        <!-- Row 1: 4 Active Threat Scenario Monitors -->
+        <div class="threat-strip" id="threat-tiles" aria-label="Four cyber threat monitors"></div>
+
+        <!-- Row 2: Hero Split (Moat Contrast + Live Alert Stream) -->
+        <div class="overview-main">
+          <!-- Left: SCADA / FUXA vs DoseProof Moat -->
+          <article class="card moat-card" id="moat-panel">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">INDEPENDENT DETECTION MOAT</span>
+                <h2>SCADA / FUXA View vs. DoseProof Correlation</h2>
+              </div>
+              <div class="posture-pair">
+                <span class="mini-pill" id="scada-posture-pill">FUXA: WAITING</span>
+                <span class="mini-pill" id="dp-posture-pill">DOSEPROOF: STANDBY</span>
+              </div>
+            </div>
+            <p class="moat-headline" id="moat-headline">Waiting for captured events from the simulated plant.</p>
+            <div class="contrast-table-wrap">
+              <table class="contrast-table">
+                <thead>
+                  <tr>
+                    <th>Telemetry Dimension</th>
+                    <th>What Plant / FUXA (:1881) Sees</th>
+                    <th>What DoseProof (:5002) Proves</th>
+                  </tr>
+                </thead>
+                <tbody id="moat-rows"></tbody>
+              </table>
+            </div>
+            <div class="fuxa-alarm-bar" id="fuxa-alarm-bar">
+              <span class="fuxa-alarm-label">FUXA SCADA ALARMS:</span>
+              <div class="fuxa-alarm-chips" id="fuxa-alarm-chips"></div>
+            </div>
+          </article>
+
+          <!-- Right: Real-Time Alert & Defense Evasion Stream -->
+          <article class="card stream-card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">REAL-TIME CORRELATION STREAM</span>
+                <h2>Active Alerts &amp; Evasion Detections</h2>
+              </div>
+              <span class="mono-meta" id="alert-stream-count">0 active</span>
+            </div>
+            <div class="scroll-pane" id="alert-items" role="region" aria-label="Live alert feed">
+              <div class="empty-state">Waiting for captured events.</div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Row 3: Compact Live Residual Chart + Source Health -->
+        <div class="overview-bottom">
+          <article class="card chart-card">
+            <div class="card-head compact">
+              <div>
+                <h2>Chlorine Residual Telemetry <span class="unit-tag">mg/L · Model vs. Sensor A &amp; B</span></h2>
+              </div>
+              <div class="live-readouts" id="live-readouts">
+                <span>Flow <b id="kpi-flow">—</b></span>
+                <span>Accepted <b id="kpi-accepted">—</b></span>
+                <span>Delivery <b id="kpi-delivery">—</b></span>
+                <span>Model <b id="kpi-model">—</b></span>
+                <span>A <b id="kpi-sa">—</b></span>
+                <span>B <b id="kpi-sb">—</b></span>
+              </div>
+            </div>
+            <div class="chart-box" id="chart-residual"></div>
+          </article>
+
+          <article class="card health-card">
+            <div class="card-head compact">
+              <h2>Source Telemetry Health</h2>
+              <span class="mono-meta" id="health-step">Step —</span>
+            </div>
+            <div class="source-list" id="source-health"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 02: THREATS, EVASION & ESCALATION ==================== -->
+      <section class="tab-panel" id="panel-threats" data-tab-panel="threats" role="tabpanel" hidden>
+        <div class="triage-grid">
+          <!-- Left: Incident & Evasion Queue -->
+          <article class="card queue-card">
+            <div class="card-head">
+              <div>
+                <span class="eyebrow">TRIAGE QUEUE</span>
+                <h2>Detected Threats &amp; Evasions</h2>
+              </div>
+              <div class="triage-counters">
+                <span>Open <b id="count-open">0</b></span>
+                <span class="txt-amber">Esc <b id="count-escalated">0</b></span>
+                <span class="txt-ok">Res <b id="count-resolved">0</b></span>
+              </div>
+            </div>
+            <div class="filter-pills" id="queue-filters">
+              <button class="pill active" type="button" data-qfilter="ALL">All</button>
+              <button class="pill" type="button" data-qfilter="CRITICAL">Critical</button>
+              <button class="pill" type="button" data-qfilter="EVASION">Evasion</button>
+              <button class="pill" type="button" data-qfilter="UNVERIFIED">Unverified</button>
+            </div>
+            <div class="scroll-pane" id="escalation-queue">
+              <div class="empty-state">No active threats or defense evasions in this run.</div>
+            </div>
+          </article>
+
+          <!-- Right: Case Inspector + Investigator Disposition Workbench -->
+          <div class="inspector-col">
+            <article class="card case-card">
+              <div class="card-head">
+                <div>
+                  <span class="eyebrow">FORENSIC CASE &amp; DEFENSE-EVASION EVIDENCE</span>
+                  <h2 id="case-title">Select a threat or evasion alert to inspect</h2>
+                </div>
+                <div class="case-actions">
+                  <button id="btn-export-brief" class="btn-ghost" type="button">Export Brief (.json)</button>
+                </div>
+              </div>
+              <div class="scroll-pane case-body" id="escalation-summary">
+                <div class="empty-state">Clean baseline — no threat selected. When a scenario fires, primary detection, paired defense evasion, MITRE ATT&amp;CK ICS mapping, and immutable proof receipts appear here.</div>
+              </div>
+            </article>
+
+            <article class="card disp-card">
+              <div class="card-head compact">
+                <div>
+                  <span class="eyebrow">INVESTIGATOR WORKFLOW · CLIENT-SIDE SESSION (PASSIVE API PRESERVED)</span>
+                  <h2>Escalation &amp; Disposition</h2>
+                </div>
+                <span id="disp-feedback" class="disp-feedback" role="status"></span>
+              </div>
+              <div class="disp-form-grid">
+                <label>
+                  <span>Investigator</span>
+                  <input id="disp-investigator" type="text" placeholder="e.g. Katekiso / Stephen" autocomplete="off">
+                </label>
+                <label>
+                  <span>Disposition</span>
+                  <select id="disp-status">
+                    <option value="NEW">New</option>
+                    <option value="ACKNOWLEDGED">Acknowledged</option>
+                    <option value="ESCALATED">Escalated</option>
+                    <option value="CONTAINED">Contained (Plant-Side)</option>
+                    <option value="RESOLVED">Resolved</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Escalation Target / Owner</span>
+                  <input id="disp-owner" type="text" placeholder="Plant Supervisor &amp; OT Security" autocomplete="off">
+                </label>
+                <label class="disp-notes-field">
+                  <span>Investigation Notes (Advisory Only — Never Sent to Plant)</span>
+                  <input id="disp-notes" type="text" placeholder="Record grab-sample verification, operator callback, or containment handoff…">
+                </label>
+              </div>
+              <div class="disp-actions">
+                <button id="btn-save-disp" class="btn-primary" type="button">Save Disposition</button>
+                <button id="btn-escalate-now" class="btn-danger" type="button">Escalate Now</button>
+                <div class="disp-timeline-wrap">
+                  <span class="eyebrow">DISPOSITION AUDIT TRAIL</span>
+                  <div class="disp-timeline" id="disp-timeline">No disposition recorded for this incident yet.</div>
+                </div>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 03: ASSURANCE & MITRE MATRIX ==================== -->
+      <section class="tab-panel" id="panel-assurance" data-tab-panel="assurance" role="tabpanel" hidden>
+        <div class="assurance-layout">
+          <!-- Top: 3 Analytics Charts -->
+          <div class="charts-row">
+            <article class="card chart-card">
+              <div class="card-head compact">
+                <h2>Sensor A/B Deviation vs. Model <span class="unit-tag">±0.01 mg/L band</span></h2>
+              </div>
+              <div class="chart-box" id="chart-delta"></div>
+            </article>
+            <article class="card chart-card">
+              <div class="card-head compact">
+                <h2>Accepted Feed vs. Actual Delivery <span class="unit-tag">mg/s</span></h2>
+              </div>
+              <div class="chart-box" id="chart-delivery"></div>
+            </article>
+            <article class="card chart-card">
+              <div class="card-head compact">
+                <h2>Inlet Water Flow <span class="unit-tag">L/s</span></h2>
+              </div>
+              <div class="chart-box" id="chart-flow"></div>
+            </article>
+          </div>
+
+          <!-- Bottom: Change Assurance + Autonomous Assurance + MITRE Matrix -->
+          <div class="assurance-bottom">
+            <article class="card">
+              <div class="card-head compact">
+                <h2>Approval &amp; Lab Change Assurance</h2>
+                <span class="mono-meta" id="changes-count">0 chains</span>
+              </div>
+              <div class="scroll-pane" id="changes">
+                <div class="empty-state">No operator change chains captured in this run.</div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head compact">
+                <h2>Autonomous Rules &amp; Evasion Verdicts</h2>
+                <span class="mono-meta" id="assurance-count">0 verdicts</span>
+              </div>
+              <div class="scroll-pane" id="assurance">
+                <div class="empty-state">No autonomous fault or delayed-response verdicts in this run.</div>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-head compact">
+                <h2>MITRE ATT&amp;CK for ICS Matrix</h2>
+                <span class="mono-meta">v19 / v20 IDs</span>
+              </div>
+              <div class="scroll-pane" id="mitre-matrix"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 04: EVENT LOGS & IMMUTABLE RECEIPTS ==================== -->
+      <section class="tab-panel" id="panel-logs" data-tab-panel="logs" role="tabpanel" hidden>
+        <div class="logs-layout">
+          <div class="logs-left">
+            <article class="card logs-table-card">
+              <div class="card-head compact">
+                <h2>Normalized Evidence Stream</h2>
+                <div class="log-filters">
+                  <select id="filter-source" aria-label="Filter by source">
+                    <option value="">All sources</option>
+                    <option value="operator-desk">operator-desk</option>
+                    <option value="controller">controller</option>
+                    <option value="plant-model">plant-model</option>
+                    <option value="sensor-a">sensor-a</option>
+                    <option value="sensor-b">sensor-b</option>
+                  </select>
+                  <select id="filter-type" aria-label="Filter by event type">
+                    <option value="">All event types</option>
+                    <option value="dose_request">dose_request</option>
+                    <option value="dose_approval">dose_approval</option>
+                    <option value="command">command</option>
+                    <option value="acknowledgement">acknowledgement</option>
+                    <option value="lab_action">lab_action</option>
+                    <option value="plant_feedback">plant_feedback</option>
+                    <option value="sensor_observation">sensor_observation</option>
+                    <option value="source_heartbeat">source_heartbeat</option>
+                  </select>
+                  <input id="filter-search" type="search" placeholder="Search step, change_id, receipt…">
+                  <button id="filter-clear" class="btn-ghost" type="button">Clear</button>
+                </div>
+              </div>
+              <div class="scroll-pane">
+                <table class="log-table">
+                  <thead>
+                    <tr>
+                      <th>Step</th>
+                      <th>Source</th>
+                      <th>Event Type</th>
+                      <th>Change ID</th>
+                      <th>Source Time (UTC)</th>
+                      <th>Payload Summary</th>
+                      <th>Proof</th>
+                    </tr>
+                  </thead>
+                  <tbody id="events"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="card errors-card">
+              <div class="card-head compact">
+                <h2>Validation &amp; Tamper Conflicts (HTTP 400 / 409 Retained)</h2>
+                <span class="mono-meta" id="errors-count">0 records</span>
+              </div>
+              <div class="scroll-pane" id="errors">
+                <div class="empty-state">No validation or identity-conflict errors recorded.</div>
+              </div>
+            </article>
+          </div>
+
+          <article class="card receipt-card">
+            <div class="card-head compact">
+              <div>
+                <span class="eyebrow">IMMUTABLE SQLITE RAW RECEIPT</span>
+                <h2>Original Wire Bytes &amp; SHA-256</h2>
+              </div>
+              <span class="mono-meta" id="receipt-id-label">None selected</span>
+            </div>
+            <div class="receipt-summary" id="receipt-summary">Click any <b>Original</b> or <b>Proof</b> button to inspect the untouched wire receipt retained by the collector before validation.</div>
+            <pre class="receipt-pre scroll-pane" id="receipt">No receipt selected.</pre>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <footer class="soc-footer">
+      <span>Educational OT Security Simulation · Passive Out-of-Band Observer (:5002 GET-only) · Zero Command Credentials · Recommendations Only</span>
+      <span id="footer-boundary">SQLite 6-Table Append-Only Vault</span>
+    </footer>
+  </div>
+</body>
+</html>
