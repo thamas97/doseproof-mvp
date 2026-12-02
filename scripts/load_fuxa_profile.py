@@ -469,8 +469,33 @@ def generate_exports() -> list[Path]:
     return written
 
 
+def ensure_modbus_plugin(fuxa_url: str = "http://127.0.0.1:1881", timeout_s: float = 120.0) -> bool:
+    """Install FUXA's optional modbus-serial driver via /api/plugins if missing on a fresh clone."""
+    base = fuxa_url.rstrip("/")
+    try:
+        with urllib.request.urlopen(f"{base}/api/plugins", timeout=10.0) as resp:
+            plugins = json.loads(resp.read().decode("utf-8")) or []
+    except Exception:
+        return False
+    modbus = next((p for p in plugins if p.get("name") == "modbus-serial"), None)
+    if not modbus:
+        return False
+    if modbus.get("current"):
+        return True
+    print("      Installing FUXA modbus-serial plugin (one-time on fresh clone)...", flush=True)
+    req = urllib.request.Request(
+        f"{base}/api/plugins",
+        data=json.dumps({"params": modbus}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        return resp.status in (200, 204)
+
+
 def load_into_fuxa(fuxa_url: str = "http://127.0.0.1:1881", profile_path: Path = TARGET_PROFILE_PATH, timeout_s: float = 20.0) -> dict:
     base = fuxa_url.rstrip("/")
+    ensure_modbus_plugin(base)
     payload = profile_path.read_bytes()
     deadline = time.monotonic() + timeout_s
     last_err = None
