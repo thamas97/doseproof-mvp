@@ -9,22 +9,28 @@ Security basics used here:
 
 from __future__ import annotations
 
+import json
+import os
 import secrets
+from pathlib import Path
 from typing import Callable
 
-from flask import Flask, abort, redirect, render_template_string, request, session, url_for
+from flask import Flask, abort, jsonify, redirect, render_template_string, request, session, url_for
 
 from plant.desk import Desk, DeskError
-from plant.desk_users import USERS, authenticate
+from plant.desk_users import USERS, authenticate, demo_login_hint
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>DoseProof operator desk</title>
 <style>
- body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:24px;max-width:1100px;color:#1d2733}
- .banner{background:#fff4d6;border:1px solid #e0b84f;padding:8px 12px;margin-bottom:16px}
- table{border-collapse:collapse;width:100%;margin:12px 0} td,th{border:1px solid #ccd3db;padding:6px 8px;text-align:left;font-size:14px}
- th{background:#eef2f6} .msg{padding:8px 12px;margin:10px 0}.ok{background:#e3f4e6}.err{background:#fde4e4}
- form.inline{display:inline} button{padding:4px 10px} .muted{color:#5d6b7a;font-size:13px}
+ body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0 auto;padding:24px;max-width:1100px;background:#071422;color:#e7f0f7}
+ a{color:#9fd0ff} h2,h3{color:#e7f0f7}
+ .banner{background:#12324a;border:1px solid #1e4e73;color:#d7ecff;padding:8px 12px;margin-bottom:16px;border-radius:10px}
+ table{border-collapse:collapse;width:100%;margin:12px 0} td,th{border:1px solid #1e3a56;padding:6px 8px;text-align:left;font-size:14px}
+ th{background:#12283d} .msg{padding:8px 12px;margin:10px 0;border-radius:8px}.ok{background:#123d32;color:#b8f3d8}.err{background:#4a2430;color:#ffd0d0}
+ form.inline{display:inline} button{padding:6px 10px;background:#1d4e89;color:#fff;border:0;border-radius:8px}
+ input,select{background:#0c1c2e;color:#e7f0f7;border:1px solid #2a4d6e;border-radius:8px;padding:6px}
+ .muted{color:#b7c9d9;font-size:13px}
 </style></head><body>
 <div class="banner"><b>Educational simulation only.</b> Not drinking-water operating guidance.</div>
 {% if user %}
@@ -36,6 +42,9 @@ PAGE = """<!doctype html>
 </body></html>"""
 
 LOGIN = """<h2>Operator desk sign-in</h2>
+{% if demo_hint %}<div class="banner"><b>Shared classroom demo.</b> These sign-ins are public simulation identities, not private credentials.
+<ul>{% for name, password in demo_hint %}<li><b>{{ name }}</b> / {{ password }}</li>{% endfor %}</ul>
+Emmanuel requests, Thabani approves, and Tranos operates the labelled scenario controls.</div>{% endif %}
 <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
 <p><label>User <select name="user_id">{% for u in users %}<option value="{{ u.user_id }}">{{ u.display_name }} ({{ u.role }})</option>{% endfor %}</select></label></p>
 <p><label>Password <input type="password" name="password" autocomplete="current-password"></label></p>
@@ -54,6 +63,24 @@ HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
 <tr><td>{{ '%.2f'|format(s.flow_l_s) }}</td><td>{{ '%.2f'|format(s.requested_feed_mg_s) }}</td><td>{{ '%.2f'|format(s.accepted_feed_mg_s) }}</td>
 <td>{{ '%.2f'|format(s.actual_delivery_mg_s) }}</td><td>{{ 'running' if s.pump_running else 'stopped' }}</td><td>{{ '%.4f'|format(s.modeled_residual_mg_l) }}</td></tr></table>
 <p class="muted">Accepted feed is the controller setting; actual delivery is what the pump delivers; the residual responds after a delay.</p>
+{% if run and user.role == 'operator' and scenario %}
+<h3>Scenario controls</h3>
+<p class="muted">Sensor A is {{ 'suppressed' if scenario.sensor_a_suppressed else 'sampling' }}{% if scenario.sensor_a_spoof is not none %}, spoofed at {{ scenario.sensor_a_spoof }} mg/L{% endif %}.
+Delivery factor {{ scenario.delivery_factor }}. These buttons change only the simulation.
+{% if scenario.demo_message %}{{ scenario.demo_message }}{% endif %}</p>
+<p class="muted">Trigger one threat at a time from the evidence desk, Threats tab, while this operator session is signed in.</p>
+<form method="post" action="{{ url_for('control_run') }}">
+ <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ run[0] }}">
+ <button name="action" value="demo_reset">Reset to baseline</button>
+</form>
+<form method="post" action="{{ url_for('control_run') }}">
+ <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ run[0] }}">
+ <button name="action" value="stop_pump">Stop pump</button>
+ <button name="action" value="start_pump">Start pump</button>
+ <button name="action" value="suppress_sensor_a">Suppress Sensor A</button>
+ <button name="action" value="restore_sensor_a">Restore Sensor A</button>
+</form>
+{% endif %}
 {% if user.role == 'operator' %}
 {% if lab_mode %}
 <h3>Lab only · Unapproved change</h3>
@@ -85,12 +112,14 @@ HOME = """<h3>Plant now (step {{ s.sim_step }})</h3>
 </table>"""
 
 
-def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=None, run_state=None) -> Flask:
+def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=None, run_state=None,
+                    scenario_state=None) -> Flask:
     app = Flask(__name__)
     app.config.update(
         SECRET_KEY=secrets.token_hex(32),  # new random key every start; never stored
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Strict",
+        SESSION_COOKIE_SECURE=os.environ.get("MVP_BEHIND_HTTPS") == "1",
     )
 
     def csrf_token() -> str:
@@ -100,6 +129,8 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
 
     @app.before_request
     def check_csrf():
+        if request.path.startswith('/attacker'):
+            return None
         if request.method == "POST":
             sent = request.form.get("csrf", "")
             if not sent or not secrets.compare_digest(sent, session.get("csrf", "")):
@@ -117,7 +148,8 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
         with desk._lock:
             reqs = sorted(desk.requests.values(), key=lambda r: r.created_at, reverse=True)
         return render(HOME, message, error, s=plant_state(), reqs=reqs,
-                      run=run_state() if run_state else None, lab_mode=desk.lab_mode)
+                      run=run_state() if run_state else None, lab_mode=desk.lab_mode,
+                      scenario=scenario_state() if scenario_state else None)
 
     @app.route("/", methods=["GET"])
     def index():
@@ -134,7 +166,7 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
             session.clear()
             session["user_id"] = user.user_id
             return redirect(url_for("index"))
-        return render(LOGIN, users=USERS.values())
+        return render(LOGIN, users=USERS.values(), demo_hint=demo_login_hint())
 
     @app.route("/logout", methods=["POST"])
     def logout():
@@ -170,6 +202,78 @@ def create_desk_app(desk: Desk, plant_state: Callable[[], object], *, control=No
         if control is None:
             abort(404)
         return act(lambda u: control(u, request.form.get('action', ''), request.form.get('run_id')))
+
+    @app.get('/demo-status')
+    def demo_status():
+        user = current_user()
+        info = scenario_state() if scenario_state else {}
+        run = run_state() if run_state else (None, None)
+        if user is None or user.role != 'operator':
+            return jsonify(signed_in=False, run_id=run[0])
+        return jsonify(
+            signed_in=True, role=user.role, user_id=user.user_id, run_id=run[0], csrf=csrf_token(),
+            active_threat=info.get('active_threat'), triggered_at_utc=info.get('triggered_at_utc'),
+            demo_message=info.get('demo_message') or '',
+        )
+
+    @app.post('/demo-trigger')
+    def demo_trigger():
+        if control is None:
+            abort(404)
+        user = current_user()
+        if user is None or user.role != 'operator':
+            return jsonify(ok=False, error='sign_in_required'), 401
+        try:
+            message = control(user, request.form.get('action', ''), request.form.get('run_id'))
+        except DeskError as exc:
+            return jsonify(ok=False, error=str(exc)), 409
+        info = scenario_state() if scenario_state else {}
+        run = run_state() if run_state else (None, None)
+        return jsonify(ok=True, message=message, run_id=run[0], active_threat=info.get('active_threat'),
+                       triggered_at_utc=info.get('triggered_at_utc'))
+
+    @app.get('/attacker/status')
+    def attacker_status():
+        info = scenario_state() if scenario_state else {}
+        run = run_state() if run_state else (None, None)
+        return jsonify(simulated=True, emulation='atomic-style', run_id=run[0],
+                       active_threat=info.get('active_threat'),
+                       demo_message=info.get('demo_message') or '',
+                       honesty='Atomic-style emulation on a simulated plant. Not an Atomic Red Team ICS test.')
+
+    @app.post('/attacker/run')
+    def attacker_run():
+        """Simulated attacker. No sign-in. Does not command real equipment."""
+        if control is None or run_state is None:
+            abort(404)
+        body = request.get_json(silent=True) or {}
+        scenario = body.get('scenario') or request.form.get('scenario') or ''
+        action = {
+            'THREAT-01': 'demo_unauthorized',
+            'THREAT-02': 'demo_delivery',
+            'THREAT-03': 'demo_spoof',
+            'THREAT-04': 'demo_conceal',
+            'reset': 'demo_reset',
+            'cleanup': 'demo_reset',
+        }.get(scenario)
+        if action is None:
+            return jsonify(ok=False, error='unknown scenario', emulation='atomic-style'), 400
+        run_id, _paused = run_state()
+        try:
+            message = control(USERS['tranos'], action, run_id)
+        except DeskError as exc:
+            return jsonify(ok=False, error=str(exc), emulation='atomic-style'), 409
+        info = scenario_state() if scenario_state else {}
+        run_id, _paused = run_state()
+        return jsonify(ok=True, message=message, scenario=scenario, run_id=run_id,
+                       active_threat=info.get('active_threat'), simulated=True,
+                       emulation='atomic-style',
+                       honesty='Not an Atomic Red Team ICS test. The plant is simulated.')
+
+    @app.get('/attacker/catalog')
+    def attacker_catalog():
+        catalog = json.loads((Path(__file__).resolve().parents[1] / 'attacker' / 'atomics.json').read_text(encoding='utf-8'))
+        return jsonify(catalog)
 
     @app.post('/simulation/lab-unapproved')
     def execute_lab():

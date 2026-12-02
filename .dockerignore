@@ -1,0 +1,11 @@
+.venv
+.venv-*/
+**/__pycache__
+.pytest_cache
+.git
+tests
+evidence/*
+**/*.db
+fuxa/node_modules
+*.docx
+*.pdf

@@ -39,6 +39,14 @@ USERS = {
     "tranos": DeskUser("tranos", "Tranos", "operator"),
 }
 
+# Shared classroom sign-ins for the public demo process only.
+# They are not private credentials and are never written into Git.
+DEMO_PASSWORDS = {
+    "emmanuel": "demo-requester",
+    "thabani": "demo-approver",
+    "tranos": "demo-operator",
+}
+
 
 def users_file() -> Path:
     return Path(os.environ.get("MVP_DESK_USERS_FILE", DEFAULT_USERS_FILE))
@@ -59,6 +67,17 @@ def set_password(user_id: str, password: str, path: Path | None = None) -> None:
     hashes = _load_hashes(path)
     hashes[user_id] = generate_password_hash(password)
     path.write_text(json.dumps(hashes, indent=2), encoding="utf-8")
+
+
+def public_demo_enabled() -> bool:
+    return os.environ.get("MVP_PUBLIC_DEMO") == "1"
+
+
+def demo_login_hint() -> list[tuple[str, str]] | None:
+    """Names and demo passwords to show on the sign-in page, or None in private use."""
+    if not public_demo_enabled():
+        return None
+    return [(user_id, DEMO_PASSWORDS[user_id]) for user_id in ("emmanuel", "thabani", "tranos")]
 
 
 def authenticate(user_id: str, password: str, path: Path | None = None) -> DeskUser | None:

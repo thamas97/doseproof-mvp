@@ -189,10 +189,16 @@ class Desk:
         return req
 
     def execute_lab(self, user: DeskUser, requested_feed_mg_s, reason: str) -> str:
+        if not self.lab_mode or user.role != "operator":
+            self._refuse(user, "lab_unapproved_change", "Lab-unapproved changes require an operator and enabled lab mode.")
+        return self.execute_unapproved_demo(user, requested_feed_mg_s, reason)
+
+    def execute_unapproved_demo(self, user: DeskUser, requested_feed_mg_s, reason: str) -> str:
+        """Operator-only labelled command with a null approval. Not a second approval path."""
         action = "lab_unapproved_change"
         with self._lock:
-            if not self.lab_mode or user.role != "operator":
-                self._refuse(user, action, "Lab-unapproved changes require an operator and enabled lab mode.")
+            if user.role != "operator":
+                self._refuse(user, action, "Only the operator can run a labelled unapproved demonstration.")
             if self._in_flight:
                 self._refuse(user, action, "Wait for the current command to finish.")
             reason = reason.strip()

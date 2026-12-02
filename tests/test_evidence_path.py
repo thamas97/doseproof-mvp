@@ -55,14 +55,14 @@ def test_actual_generated_events_are_traceable_through_all_stages(clients, path)
         raw = api.get('/api/receipts/'+item['receipt_id']).json
         assert json.loads(base64.b64decode(raw['original_body_base64'])) == item['event']
         assert raw['received_at_utc'] == item['received_at_utc']
-    finding = api.get('/api/findings').json['items'][0]
+    finding = next(item for item in api.get('/api/findings?limit=20').json['items'] if item['rule_id'] == 'sensor-model-consistency-v1')
     assert finding['status'] == 'PASS'
     assert len(finding['supporting_records']) == 3
     assert 'approval' in finding['scope']
     assert all(s['state'] == 'fresh' for s in api.get('/api/sources').json['items'])
-    # All six categories were actually used, with no invented initialization approval.
+    # Sensor consistency plus the three baseline threat checks. No invented approval.
     with open_read_only(path) as conn:
-        assert conn.execute('SELECT count(*) FROM linked_evidence').fetchone()[0] == 1
+        assert conn.execute('SELECT count(*) FROM linked_evidence').fetchone()[0] == 8
         assert conn.execute('SELECT count(*) FROM source_health').fetchone()[0] == 3
     # A new API instance observes the same persisted IDs after connection restart.
     assert api_app(path).test_client().get('/api/events').json == api.get('/api/events').json
@@ -112,13 +112,15 @@ def test_later_conflict_invalidates_supported_result_and_replay_cannot_hide_it(c
     collector,api=clients
     events=generated()
     for event in events:post(collector,event)
-    assert api.get('/api/findings').json['items'][0]['status']=='PASS'
+    def sensor_status():
+        return next(item['status'] for item in api.get('/api/findings?limit=20').json['items'] if item['rule_id']=='sensor-model-consistency-v1')
+    assert sensor_status()=='PASS'
     changed=json.loads(json.dumps(events[1]));changed['payload']['value']+=0.4
     changed['sim_step'] += step_shift
     assert post(collector,changed).status_code==409
-    assert api.get('/api/findings').json['items'][0]['status']=='UNVERIFIED'
+    assert sensor_status()=='UNVERIFIED'
     post(collector,events[1])
-    assert api.get('/api/findings').json['items'][0]['status']=='UNVERIFIED'
+    assert sensor_status()=='UNVERIFIED'
 
 
 def test_startup_rechecks_a_conflict_retained_by_an_older_collector(clients, path):
@@ -133,11 +135,13 @@ def test_startup_rechecks_a_conflict_retained_by_an_older_collector(clients, pat
         assert store.write_normalized(receipt.receipt_id, changed).outcome == 'conflict'
     assert api.get('/api/findings').json['items'][0]['status'] == 'PASS'
     collector_app(path)
-    finding = api.get('/api/findings').json['items'][0]
+    def sensor_finding():
+        return next(item for item in api.get('/api/findings?limit=20').json['items'] if item['rule_id'] == 'sensor-model-consistency-v1')
+    finding = sensor_finding()
     assert finding['status'] == 'UNVERIFIED' and finding['sim_step'] == 1
     assert receipt.receipt_id in {record['receipt_id'] for record in finding['supporting_records']}
     post(collector,events[1])
-    assert api.get('/api/findings').json['items'][0]['status']=='UNVERIFIED'
+    assert sensor_finding()['status']=='UNVERIFIED'
 
 
 def test_missing_or_cross_run_observations_cannot_produce_a_pass(clients):
@@ -145,7 +149,9 @@ def test_missing_or_cross_run_observations_cannot_produce_a_pass(clients):
     p, a, _b = generated('one')
     post(collector,p);post(collector,a)
     post(collector,generated('two')[2])
-    assert api.get('/api/findings?run_id=one').json['items'] == []
+    items = api.get('/api/findings?run_id=one').json['items']
+    assert all(item['rule_id'] != 'sensor-model-consistency-v1' for item in items)
+    assert all(item['status'] != 'FAIL' for item in items)
     sources = api.get('/api/sources?run_id=one').json['items']
     assert next(s for s in sources if s['source_id']=='sensor-b')['state'] == 'unavailable'
 
@@ -157,7 +163,8 @@ def test_rules_explain_disagreement_or_uncertainty(clients, quality, delta, resu
     events[1]['payload']['quality']=quality
     events[1]['payload']['value']+=delta
     for e in events: assert post(collector,e).status_code==201
-    assert api.get('/api/findings').json['items'][0]['status']==result
+    found = next(item for item in api.get('/api/findings?limit=20').json['items'] if item['rule_id']=='sensor-model-consistency-v1')
+    assert found['status']==result
 
 
 def test_old_sample_is_not_made_fresh_by_recent_collection(clients):

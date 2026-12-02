@@ -20,4 +20,6 @@ powershell -NoProfile -File .\scripts\start-mvp.ps1 -Service api
 npm.cmd --prefix fuxa start
 ~~~
 
-These runtime commands are the agreed interface to be implemented and checked. The launcher refuses to pretend that missing services exist. Collector: localhost 5001; desk: 5000; API/dashboard: 5002; FUXA: 1881; observer: 1502. Report occupied ports; never kill unrelated processes. The private command path is not an observer endpoint and must not be exposed by DoseProof. Save/export FUXA before Ctrl+C in its own window.
+These runtime commands are the laptop interface. The launcher refuses to pretend that missing services exist. Collector: localhost 5001; desk: 5000; API/dashboard: 5002; FUXA: 1881; observer: 1502. Report occupied ports; never kill unrelated processes. The private command path is not an observer endpoint and must not be exposed by DoseProof. Save/export FUXA before Ctrl+C in its own window.
+
+For one shared process that serves the evidence desk and the operator desk on `PORT`, run `python -m monitor.public_app`. See [DEPLOY.md](../DEPLOY.md). That process keeps the collector on loopback.

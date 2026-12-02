@@ -28,3 +28,13 @@ original receipts and validation errors expose traceability. Five-second future
 clock tolerance and the narrow same-step sensor/model rule are proposed for team
 review; no approval or production-safety conclusion is implied. Parent tasks and
 full MVP scenario acceptance remain pending until actual evidence and human review.
+
+## Public demo and assurance checks — 1 December 2026
+
+Prepared for review, not agreed. The single public process and the four copied-event
+checks (`approved-change-response-v1`, `lab-unapproved-change-v1`,
+`stopped-pump-delivery-v1`, `missing-sensor-a-v1`) use the existing envelope and
+the existing baseline file. Response deadlines are 8 simulation steps and 10 steps
+for missing Sensor A, taken from the runbook's teaching windows. Shared demo
+sign-ins exist only when `MVP_PUBLIC_DEMO=1` and are not private credentials.
+Team agreement and human scenario acceptance remain pending.

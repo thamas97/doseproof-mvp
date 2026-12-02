@@ -25,6 +25,10 @@ passed. These component checks do not mark any full MVP scenario above passed.
 Genuine plant/collector capture: Not run. Shared contract agreement: Pending.
 Emmanuel acceptance: Pending. Tranos source confirmation: Pending.
 
+## Assurance and scenario controls
+
+Automated checks now cover an approved 20 mg/s response, a labelled lab-unapproved chain, stopped-pump delivery, and a suppressed Sensor A. The rules are `approved-change-response-v1`, `lab-unapproved-change-v1`, `stopped-pump-delivery-v1`, and `missing-sensor-a-v1`. A PASS from one of those rules is a statement about copied records. The rows in the table above stay **Not run** until a person captures the scenario evidence and a named reviewer accepts it. Shared demo hosting does not close that review.
+
 ## Integrated baseline evidence path — 31 October 2026
 
 The integration branch passed **84 tests** including real HTTP/Modbus network

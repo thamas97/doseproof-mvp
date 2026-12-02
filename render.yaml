@@ -1,0 +1,18 @@
+# Render free web service for the classroom demo.
+# The free instance sleeps after 15 minutes without traffic and wakes on the next visit.
+# SQLite on the instance disk is wiped when the service sleeps or redeploys.
+services:
+  - type: web
+    name: doseproof-mvp
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: MVP_PUBLIC_DEMO
+        value: "1"
+      - key: MVP_BEHIND_HTTPS
+        value: "1"
+      - key: MVP_DATABASE
+        value: /tmp/doseproof.db
+      - key: PYTHONUNBUFFERED
+        value: "1"

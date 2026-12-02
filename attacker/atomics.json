@@ -1,0 +1,64 @@
+{
+  "emulation": "atomic-style",
+  "honesty": "Atomic Red Team publishes enterprise ATT&CK tests. These are DoseProof simulator steps in that format. They are not Atomic Red Team ICS tests, and they do not touch real equipment.",
+  "tests": [
+    {
+      "id": "THREAT-01",
+      "name": "Unauthorized command from a valid operator account",
+      "technique_id": "T1692.001",
+      "classic_id": "T0855",
+      "technique_name": "Unauthorized Message: Command Message",
+      "description": "Simulated insider sends 20 mg/s with a null approval, then Sensor A stops reporting while plant feedback continues.",
+      "executor": "doseproof-simulator",
+      "steps": [
+        "Emit a labelled command with approval_id null and an accepted acknowledgement.",
+        "Suppress Sensor A so reporting stops while the command still stands."
+      ],
+      "expected_detection": ["unauthorized-command-v1", "evasion-reporting-blocked-v1"],
+      "cleanup": "reset-baseline"
+    },
+    {
+      "id": "THREAT-02",
+      "name": "Delivery no longer matches the accepted feed",
+      "technique_id": "T0836",
+      "technique_name": "Modify Parameter",
+      "description": "Simulated attacker halves actual delivery. Chlorine sensors still track the model residual, so a sensor-only view misses the cut.",
+      "executor": "doseproof-simulator",
+      "steps": [
+        "Set the simulated delivery factor to 0.5.",
+        "Leave the accepted feed and the sensor adapters unchanged."
+      ],
+      "expected_detection": ["delivery-discrepancy-v1", "evasion-sensors-miss-delivery-v1"],
+      "cleanup": "reset-baseline"
+    },
+    {
+      "id": "THREAT-03",
+      "name": "Spoofed Sensor A report marked good",
+      "technique_id": "T1692.002",
+      "classic_id": "T0856",
+      "technique_name": "Unauthorized Message: Reporting Message",
+      "description": "Simulated attacker makes Sensor A report 5.00 mg/L with quality good, while the model and Sensor B stay on the real residual.",
+      "executor": "doseproof-simulator",
+      "steps": [
+        "Override Sensor A to 5.00 mg/L.",
+        "Keep the quality flag good so a trust-the-flag monitor would accept it."
+      ],
+      "expected_detection": ["sensor-model-consistency-v1", "evasion-trusted-spoof-v1"],
+      "cleanup": "reset-baseline"
+    },
+    {
+      "id": "THREAT-04",
+      "name": "Accepted feed changed with no command trail",
+      "technique_id": "T0872",
+      "technique_name": "Indicator Removal on Host",
+      "description": "Simulated attacker moves accepted feed to 30 mg/s and publishes no operator-desk command. Official technique name is Indicator Removal on Host, not an unauthorized command message.",
+      "executor": "doseproof-simulator",
+      "steps": [
+        "Set accepted feed to 30 mg/s inside the model.",
+        "Do not emit a command, approval, or desk audit event."
+      ],
+      "expected_detection": ["concealed-setting-v1", "evasion-audit-silent-v1"],
+      "cleanup": "reset-baseline"
+    }
+  ]
+}

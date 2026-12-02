@@ -82,7 +82,9 @@ def create_app(path=None):
             counts = {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in
                       ('raw_events', 'normalized_events', 'validation_errors', 'verdicts')}
         return jsonify(service='read-only evidence API', database='readable', counts=counts,
-                       meaning='Service health is not plant health or approval', server_time_utc=datetime.now(timezone.utc).isoformat())
+                       meaning='Service health is not plant health or approval',
+                       public_demo=os.environ.get('MVP_PUBLIC_DEMO') == '1',
+                       server_time_utc=datetime.now(timezone.utc).isoformat())
 
     @app.get('/api/runs')
     def runs():
@@ -125,12 +127,222 @@ def create_app(path=None):
 
     @app.get('/api/findings')
     def findings():
+        run_id, limit = filters(('run_id', 'limit', 'change_id'))
+        with closing(open_read_only(app.config['DATABASE'])) as conn:
+            run_id = selected_run(conn, run_id)
+            clauses, values = ['run_id=?'], [run_id]
+            if 'change_id' in request.args:
+                clauses.append("json_extract(finding_json,'$.change_id')=?")
+                values.append(request.args['change_id'])
+            rows = conn.execute(
+                'SELECT recorded_at_utc,finding_json FROM verdicts WHERE ' + ' AND '.join(clauses) +
+                ' ORDER BY recorded_at_utc DESC LIMIT ?',
+                (*values, limit),
+            ).fetchall()
+        return jsonify(run_id=run_id, items=[dict(json.loads(r['finding_json']), recorded_at_utc=r['recorded_at_utc']) for r in rows],
+                       scope='Saved checks for this run. A PASS is one named check. It is not a drinking-water safety certificate or a human acceptance record.')
+
+    @app.get('/api/changes')
+    def changes():
         run_id, limit = filters()
         with closing(open_read_only(app.config['DATABASE'])) as conn:
             run_id = selected_run(conn, run_id)
-            rows = conn.execute('SELECT recorded_at_utc,finding_json FROM verdicts WHERE run_id=? ORDER BY recorded_at_utc DESC LIMIT ?', (run_id, limit)).fetchall()
-        return jsonify(run_id=run_id, items=[dict(json.loads(r['finding_json']), recorded_at_utc=r['recorded_at_utc']) for r in rows],
-                       scope='Only the implemented sensor/model consistency check; no approval assurance engine')
+            rows = conn.execute(
+                '''SELECT change_id, min(source_timestamp_utc) AS first_source_time, count(*) AS event_count
+                   FROM normalized_events WHERE run_id=? AND change_id IS NOT NULL
+                   GROUP BY change_id ORDER BY first_source_time DESC LIMIT ?''',
+                (run_id, limit),
+            ).fetchall()
+        return jsonify(run_id=run_id, items=[dict(row) for row in rows],
+                       meaning='Action change ids only. Sensor observations keep a null change id.')
+
+    def _database_counts(conn):
+        return {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in
+                ('raw_events', 'normalized_events', 'validation_errors', 'verdicts')}
+
+    def _latest_of_type(conn, run_id, event_type):
+        row = conn.execute(
+            '''SELECT n.event_json, n.first_receipt_id FROM normalized_events n
+               WHERE n.run_id=? AND json_extract(n.event_json,'$.event_type')=?
+               ORDER BY json_extract(n.event_json,'$.source_timestamp_utc') DESC,
+                        CAST(json_extract(n.event_json,'$.sim_step') AS INTEGER) DESC LIMIT 1''',
+            (run_id, event_type),
+        ).fetchone()
+        if row is None:
+            return None
+        event = json.loads(row['event_json'])
+        return event, row['first_receipt_id']
+
+    @app.get('/api/series')
+    def series():
+        """Plant and sensor values by simulation step. Missing samples are omitted."""
+        run_id, limit = filters()
+        with closing(open_read_only(app.config['DATABASE'])) as conn:
+            run_id = selected_run(conn, run_id)
+            if run_id is None:
+                return jsonify(run_id=None, steps=[], meaning='No captured run yet. Missing samples are not plotted as zero.')
+            max_step = conn.execute(
+                '''SELECT MAX(CAST(json_extract(event_json,'$.sim_step') AS INTEGER))
+                   FROM normalized_events WHERE run_id=?
+                   AND json_extract(event_json,'$.event_type') IN ('plant_feedback','sensor_observation')''',
+                (run_id,),
+            ).fetchone()[0]
+            if max_step is None:
+                return jsonify(run_id=run_id, steps=[], meaning='No plant or sensor observations are saved for this run.')
+            rows = conn.execute(
+                '''SELECT event_json FROM normalized_events
+                   WHERE run_id=? AND json_extract(event_json,'$.event_type') IN ('plant_feedback','sensor_observation')
+                   AND CAST(json_extract(event_json,'$.sim_step') AS INTEGER) >= ?
+                   ORDER BY json_extract(event_json,'$.source_timestamp_utc')''',
+                (run_id, max_step - limit + 1),
+            ).fetchall()
+        grouped = {}
+        for row in rows:
+            event = json.loads(row['event_json'])
+            slot = grouped.setdefault(event['sim_step'], {})
+            payload = event['payload']
+            if event['event_type'] == 'plant_feedback':
+                slot['plant'] = payload
+            elif event['source_id'] in ('sensor-a', 'sensor-b') and isinstance(payload.get('value'), (int, float)):
+                slot[event['source_id']] = payload['value']
+        steps = []
+        for step in sorted(grouped):
+            slot = grouped[step]
+            item = {'sim_step': step}
+            plant = slot.get('plant')
+            if plant:
+                for key in ('flow_l_s', 'pump_running', 'actual_delivery_mg_s', 'modeled_residual_mg_l'):
+                    if key in plant:
+                        item[key] = plant[key]
+            if 'sensor-a' in slot:
+                item['sensor_a_mg_l'] = slot['sensor-a']
+            if 'sensor-b' in slot:
+                item['sensor_b_mg_l'] = slot['sensor-b']
+            steps.append(item)
+        return jsonify(run_id=run_id, steps=steps,
+                       meaning='One point per saved sample. A missing sensor is omitted, not drawn as zero. '
+                               'If a step has more than one sample from the same source, the latest source time is kept. '
+                               'Change id is not applied: ordinary sensor and plant rows have a null change id.')
+
+    @app.get('/api/summary')
+    def summary():
+        """Run counts and latest saved values. No previous-day comparison is stored."""
+        run_id, _limit = filters(('run_id', 'change_id', 'limit'))
+        empty_verdicts = {'PASS': 0, 'FAIL': 0, 'PENDING': 0, 'UNVERIFIED': 0}
+        with closing(open_read_only(app.config['DATABASE'])) as conn:
+            database_counts = _database_counts(conn)
+            run_id = selected_run(conn, run_id)
+            change_id = request.args.get('change_id')
+            if run_id is None:
+                return jsonify(run_id=None, change_id=change_id, database_counts=database_counts,
+                               run_event_count=0, verdict_counts=empty_verdicts, latest_by_rule=[],
+                               latest_plant=None, latest_request=None, latest_approval=None,
+                               latest_acknowledgement=None,
+                               meaning='No captured run yet. Counts of zero are empty tables, not measured plant performance.')
+            verdict_clauses, verdict_values = ['run_id=?'], [run_id]
+            if change_id:
+                verdict_clauses.append("json_extract(finding_json,'$.change_id')=?")
+                verdict_values.append(change_id)
+            where = ' AND '.join(verdict_clauses)
+            verdict_counts = dict(empty_verdicts)
+            for row in conn.execute(f'SELECT status, count(*) AS n FROM verdicts WHERE {where} GROUP BY status', verdict_values):
+                verdict_counts[row['status']] = row['n']
+            latest_rows = conn.execute(
+                f'''SELECT finding_json, recorded_at_utc FROM (
+                        SELECT finding_json, recorded_at_utc, rule_id,
+                               ROW_NUMBER() OVER (PARTITION BY rule_id ORDER BY recorded_at_utc DESC) AS rn
+                        FROM verdicts WHERE {where}
+                    ) WHERE rn=1 ORDER BY recorded_at_utc DESC''',
+                verdict_values,
+            ).fetchall()
+            latest_by_rule = [dict(json.loads(row['finding_json']), recorded_at_utc=row['recorded_at_utc']) for row in latest_rows]
+            run_event_count = conn.execute('SELECT count(*) FROM normalized_events WHERE run_id=?', (run_id,)).fetchone()[0]
+
+            def brief(event_type, fields):
+                found = _latest_of_type(conn, run_id, event_type)
+                if found is None:
+                    return None
+                event, receipt_id = found
+                payload = event['payload']
+                item = {'sim_step': event['sim_step'], 'receipt_id': receipt_id, 'source_timestamp_utc': event['source_timestamp_utc']}
+                for name in fields:
+                    if name in payload:
+                        item[name] = payload[name]
+                return item
+
+            latest_plant = brief('plant_feedback', ('flow_l_s', 'pump_running', 'accepted_feed_mg_s', 'actual_delivery_mg_s', 'modeled_residual_mg_l', 'equipment_id'))
+            latest_request = brief('dose_request', ('requested_feed_mg_s', 'actor_id', 'request_id', 'equipment_id'))
+            latest_approval = brief('dose_approval', ('approved_feed_mg_s', 'approver_id', 'approval_id', 'request_id'))
+            latest_ack = brief('acknowledgement', ('accepted', 'accepted_feed_mg_s', 'command_id'))
+        return jsonify(
+            run_id=run_id, change_id=change_id, database_counts=database_counts, run_event_count=run_event_count,
+            verdict_counts=verdict_counts, latest_by_rule=latest_by_rule, latest_plant=latest_plant,
+            latest_request=latest_request, latest_approval=latest_approval, latest_acknowledgement=latest_ack,
+            meaning='Latest saved value of each kind. No earlier day is stored, so this response has no delta versus yesterday. '
+                    'Verdict counts follow the change filter when one is set. Plant and sensor latest values stay run-wide '
+                    'because those records keep a null change id.',
+        )
+
+    @app.get('/operator')
+    @app.get('/operator/')
+    def operator_pointer():
+        filters(())
+        page = """<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Operator desk</title>
+<body style="font-family:sans-serif;max-width:40rem;margin:2rem">
+<h1>Operator desk</h1>
+<p>This evidence API does not send treatment commands.</p>
+<p>On a local laptop the desk is the plant service at <a href="http://127.0.0.1:5000/">http://127.0.0.1:5000/</a>.</p>
+<p>The public classroom server mounts that same desk at this address. If you are looking at the public server and still see this note, the desk process did not start.</p>
+</body></html>"""
+        return page, 200, {'Content-Type': 'text/html; charset=utf-8'}
+
+    def load_findings(conn, run_id):
+        if run_id is None:
+            return []
+        rows = conn.execute(
+            '''SELECT finding_json, recorded_at_utc FROM (
+                   SELECT finding_json, recorded_at_utc, rule_id,
+                          ROW_NUMBER() OVER (PARTITION BY rule_id ORDER BY recorded_at_utc DESC) AS rn
+                   FROM verdicts WHERE run_id=?
+               ) WHERE rn=1''',
+            (run_id,),
+        ).fetchall()
+        return [dict(json.loads(row['finding_json']), recorded_at_utc=row['recorded_at_utc']) for row in rows]
+
+    def incident_body():
+        from monitor.incident_report import build_incident
+        run_id, _limit = filters(('run_id', 'limit'))
+        with closing(open_read_only(app.config['DATABASE'])) as conn:
+            run_id = selected_run(conn, run_id)
+            findings = load_findings(conn, run_id)
+        return build_incident(run_id, findings)
+
+    @app.get('/api/threats')
+    def threats():
+        report = incident_body()
+        return jsonify(run_id=report['run_id'], scenarios=report['findings'], evasions=report['evasions'],
+                       coverage=report['coverage'],
+                       out_of_scope=report['out_of_scope'], disclaimer=report['disclaimer'],
+                       meaning='Scenario status is the newest saved verdict for each named rule. Not seen means that rule has no row in this run.')
+
+    @app.get('/api/report.json')
+    def report_json():
+        body = incident_body()
+        return app.response_class(json.dumps(body, indent=2), mimetype='application/json',
+                                  headers={'Content-Disposition': 'attachment; filename=doseproof-incident.json'})
+
+    @app.get('/api/report.md')
+    def report_md():
+        from monitor.incident_report import render_markdown
+        body = incident_body()
+        return app.response_class(render_markdown(body), mimetype='text/markdown; charset=utf-8',
+                                  headers={'Content-Disposition': 'attachment; filename=doseproof-incident.md'})
+
+    @app.get('/api/report.html')
+    def report_html():
+        from monitor.incident_report import render_html
+        return render_html(incident_body())
 
     @app.get('/api/sources')
     def sources():

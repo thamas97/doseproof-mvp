@@ -12,6 +12,7 @@ if __package__ in (None, ''):
 from flask import Flask, jsonify, request
 from werkzeug.serving import make_server
 
+from monitor.assurance import backfill_assurance, evaluate_assurance
 from monitor.processing import process_snapshot, recheck_conflicts
 from monitor.storage import EvidenceStore
 from monitor.validation import InvalidEvent, validate_event
@@ -30,6 +31,7 @@ def create_app(path=None):
     app.extensions['write_lock'] = threading.Lock()
     with EvidenceStore(app.config['DATABASE']) as store:
         recheck_conflicts(store)
+        backfill_assurance(store)
 
     @app.post('/intake/events')
     def intake():
@@ -52,6 +54,7 @@ def create_app(path=None):
                     return jsonify(receipt_id=receipt.receipt_id, processing='conflict', error_id=outcome.error_id), 409
                 # Also retries may finish derived processing after an earlier failure.
                 process_snapshot(store, event)
+                evaluate_assurance(store, event)
                 return jsonify(receipt_id=receipt.receipt_id, normalized_id=outcome.normalized_id,
                                processing=outcome.outcome, meaning='Evidence received; no authorization or safety verdict implied'), 201 if outcome.outcome == 'created' else 200
         except (sqlite3.Error, OSError):

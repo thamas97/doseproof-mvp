@@ -120,12 +120,18 @@ reviewer findings and a screenshot from the live page when the browser is availa
 
 ## Remaining work
 
-This is the baseline vertical slice. It does not implement full authorization-chain
-assurance, delayed-response deadlines/PENDING transitions, stopped-pump or missing-A
-scenario controls, production source authentication, tamper-proof storage, remote
-deployment or external notifications. Those task definitions remain pending.
-The operator model supports approved changes, but this milestone's automated
-assurance does not claim that it has validated the approval chain.
+Copied-event checks now cover one approved change from baseline (8-step response,
+PENDING until that deadline), a labelled lab-unapproved chain, stopped-pump
+delivery versus the accepted setting, and a 10-step missing Sensor A window.
+The operator desk can stop or start the simulated pump and suppress or restore
+Sensor A. Those actions are lab records, not approvals. The evidence page lists
+the saved checks and can filter events by change id.
+
+Still pending: human acceptance of AC-00 through AC-10, captured screenshots,
+production source authentication, tamper-proof storage, external notifications,
+and the deferred fault variants (no-flow, ignored command, reduced delivery,
+delay, stuck reading, biased sensor). A free hosted demo is described in
+[DEPLOY.md](../DEPLOY.md). Its database is wiped when the free host sleeps.
 
 Human reviewers: Emmanuel for storage/API/dashboard meanings, Tranos for
 collector/source integration, Thabani for plant/integration review. No AI output,
