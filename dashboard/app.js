@@ -225,7 +225,7 @@ function renderThreatBoard(payload) {
       };
     }
     window.__prevStatus[item.id] = item.status;
-    $('kpis').append(card);
+    if (item.id !== 'CONTROL') $('kpis').append(card);
   }
   for (const item of payload.evasions || []) {
     if (item.status === 'FAIL' && window.__armedAt && window.__armedAt[item.id] && !window.__detected[item.id]) {
@@ -268,8 +268,9 @@ function renderThreatBoard(payload) {
 }
 function renderAlerts(scenarios, evasions) {
   const host = $('alerts');
-  const items = [...(scenarios || []), ...(evasions || [])].filter(item => item.status === 'FAIL');
+  const items = [...(evasions || []), ...(scenarios || [])].filter(item => item.status === 'FAIL');
   $('alert-count').textContent = items.length ? String(items.length) : 'None';
+  host.className = items.length > 1 ? 'pair' : '';
   host.replaceChildren();
   if (!items.length) {
     host.append(text('p', 'No failing check in this run. The plant can still be running. A quiet timeline is not a safety certificate.', 'muted'));
@@ -284,7 +285,7 @@ function renderAlerts(scenarios, evasions) {
     const mark = (window.__detected || {})[item.id];
     if (mark) box.append(text('p', `Detected at ${mark.clock} / step ${mark.step}. ${mark.seconds} seconds after the attacker step.`, 'detected'));
     const details = el('details', 'finding-open');
-    if (index === 0) details.open = true;
+    if (index < 2) details.open = true;
     details.append(text('summary', 'Immediate fix'));
     const list = document.createElement('ol');
     for (const step of item.immediate_fix || []) list.append(text('li', step));
@@ -297,7 +298,7 @@ function renderAlerts(scenarios, evasions) {
 function renderTimeline(scenarios, evasions) {
   const host = $('timeline');
   if (!host) return;
-  const items = [...(scenarios || []), ...(evasions || [])].filter(item => item.status === 'FAIL');
+  const items = [...(evasions || []), ...(scenarios || [])].filter(item => item.status === 'FAIL');
   host.replaceChildren();
   if (!items.length) {
     host.append(text('p', 'No alert yet. The plant is publishing its own samples.', 'muted'));
