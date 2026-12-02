@@ -2,7 +2,8 @@
 import json
 
 from monitor.storage import _utc_now
-from monitor.assurance import process_assurance
+from monitor.assurance import process_assurance, save as save_assurance_verdict
+from monitor.threats import EVASION_SPOOF_RULE, enrich_threat
 
 EXPECTED = ('plant-model', 'sensor-a', 'sensor-b')
 RULE = 'sensor-model-consistency-v1'
@@ -19,32 +20,32 @@ CONFLICTS = '''
 
 def _sensor_threat(status, conflicts):
     if status == 'FAIL':
-        return {
+        return enrich_threat({
             'code': 'THREAT-03',
             'name': 'Sensor Manipulation (Spoofed Reading)',
             'severity': 'CRITICAL',
             'escalation_target': 'Instrumentation Lead & OT Security',
             'sla_minutes': 5,
             'recommended_action': 'Compare Sensor A and Sensor B against manual grab-sample verification, isolate suspected sensor spoofing, and preserve raw receipts.',
-        }
+        })
     if status == 'UNVERIFIED' and conflicts:
-        return {
+        return enrich_threat({
             'code': 'THREAT-03',
             'name': 'Sensor Record Tampering (Identity Conflict)',
             'severity': 'CRITICAL',
             'escalation_target': 'OT Security & Forensic Investigator',
             'sla_minutes': 5,
             'recommended_action': 'Investigate duplicate source identity with conflicting payload; inspect both retained raw receipts.',
-        }
+        })
     if status == 'UNVERIFIED':
-        return {
+        return enrich_threat({
             'code': 'THREAT-03',
             'name': 'Sensor Disruption / Unreliable Telemetry',
             'severity': 'HIGH',
             'escalation_target': 'Instrumentation Lead & Shift Operator',
             'sla_minutes': 15,
             'recommended_action': 'Check sensor health/quality flags and verify analyzer calibration before trusting displayed readings.',
-        }
+        })
     return None
 
 
@@ -174,3 +175,17 @@ def process_snapshot(store, event):
                      (evidence_id, run_id, None, chosen[0][0]['first_receipt_id'], now, json.dumps(references)))
         conn.execute('INSERT INTO verdicts VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(verdict_id) DO UPDATE SET status=excluded.status,reason=excluded.reason,recorded_at_utc=excluded.recorded_at_utc,finding_json=excluded.finding_json',
                      (evidence_id, run_id, RULE, status, reason, evidence_id, now, json.dumps(finding)))
+    if status == 'FAIL' and deviations:
+        ev_rows = [{'event': item, 'first_receipt_id': row['first_receipt_id'], 'normalized_id': row['normalized_id']}
+                   for row, item in chosen]
+        ev_detail = '; '.join(f'{name}={val:.3f} mg/L (quality=good vs model {residual:.3f} mg/L)' for name, val, _d in deviations)
+        ev_reason = (
+            f'Defense evasion (EVASION-03): spoofed sensor kept quality=good at step {step} ({ev_detail}), '
+            f'bypassing flag-based SCADA checks and triggering false overdose panic in FUXA.'
+        )
+        save_assurance_verdict(
+            conn, EVASION_SPOOF_RULE, run_id, None, ev_rows, ('FAIL', ev_reason), conflicts=conflicts,
+            verdict_key='trusted-quality-flag',
+            scope='Defense-evasion check (T1562.001 / T1692.002 ICS trusted-flag analogue). Based strictly on saved receipts.',
+            extra={'evasion_code': 'EVASION-03', 'pairs_with': 'THREAT-03', 'sim_step': step, 'threat': threat},
+        )

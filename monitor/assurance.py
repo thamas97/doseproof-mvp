@@ -4,6 +4,13 @@ import json
 from pathlib import Path
 
 from monitor.storage import _utc_now
+from monitor.threats import (
+    EVASION_DELIVERY_RULE,
+    EVASION_REPORTING_RULE,
+    EVASION_RULES,
+    EVASION_SILENT_AUDIT_RULE,
+    enrich_threat,
+)
 from monitor.validation import utc_time
 
 ACTION_RULE = 'approval-response-v1'
@@ -23,14 +30,14 @@ EVENT_ROWS = '''
 
 
 def _threat(code, name, severity, escalation_target, sla_minutes, recommended_action):
-    return {
+    return enrich_threat({
         'code': code,
         'name': name,
         'severity': severity,
         'escalation_target': escalation_target,
         'sla_minutes': sla_minutes,
         'recommended_action': recommended_action,
-    }
+    })
 
 
 def _classify_action_threat(events, status, reason, conflicts):
@@ -397,6 +404,81 @@ def evaluate_concealed_change(conn, run_id, step):
          verdict_key=f'step-{step}',
          scope='Independent setting-continuity check; catches equipment setpoint changes whose authorization/audit trail was omitted or suppressed.',
          extra={'sim_step': step, 'previous_feed_mg_s': prev_feed, 'observed_feed_mg_s': curr_feed, 'threat': threat})
+    if not conflicts:
+        ev_reason = (
+            f'Defense evasion (EVASION-04): operator-desk and controller channels remained silent while accepted feed '
+            f'changed {prev_feed:g} -> {curr_feed:g} mg/s at step {step}. Static SCADA threshold monitors stay blind.'
+        )
+        save(conn, EVASION_SILENT_AUDIT_RULE, run_id, None, sample_rows, ('FAIL', ev_reason), conflicts=conflicts,
+             verdict_key=f'step-{step}',
+             scope='Defense-evasion check (ICS analogue of T1562.006 / T0872). Nothing was deleted from SQLite; desk emitted zero events.',
+             extra={'evasion_code': 'EVASION-04', 'pairs_with': 'THREAT-04', 'sim_step': step, 'threat': threat})
+
+
+def evaluate_evasion_reporting_blocked(conn, run_id, step):
+    """EVASION-01: Sensor A goes silent after an unapproved command while plant-model and Sensor B continue."""
+    unapproved = evidence_rows(
+        conn,
+        "WHERE n.run_id=? AND json_extract(n.event_json,'$.sim_step') <= ? "
+        "AND ((json_extract(n.event_json,'$.event_type')='lab_action' AND json_extract(n.event_json,'$.payload.action')='lab_unapproved_change') "
+        "  OR (json_extract(n.event_json,'$.event_type')='command' AND json_extract(n.event_json,'$.payload.approval_id') IS NULL)) "
+        "ORDER BY r.received_at_utc DESC LIMIT 1",
+        (run_id, step),
+    )
+    if not unapproved:
+        return
+    step_rows = step_observations(conn, run_id, step, step)
+    by_src = {r['event']['source_id']: r for r in step_rows}
+    if 'plant-model' not in by_src or 'sensor-b' not in by_src or 'sensor-a' in by_src:
+        return
+    rows = [unapproved[0], by_src['plant-model'], by_src['sensor-b']]
+    conflicts = conflict_receipts(conn, rows)
+    reason = (
+        f'Defense evasion (EVASION-01): Sensor A stopped reporting at step {step} after an unapproved command '
+        f'while plant-model and Sensor B continued publishing. Masks chlorine impact on Sensor A.'
+    )
+    threat = _threat(
+        'THREAT-01', 'Defense Evasion: Reporting Blocked During Insider Change', 'HIGH',
+        'Plant Operations Supervisor & OT Security Lead', 5,
+        'Rely on Sensor B and plant feedback while investigating why Sensor A stopped emitting right after an unapproved command.',
+    )
+    save(conn, EVASION_REPORTING_RULE, run_id, None, rows, ('FAIL', reason), conflicts=conflicts,
+         verdict_key='sensor-a',
+         scope='Defense-evasion check (T1691.002 / T1562.006 ICS reporting analogue). Based strictly on saved receipts.',
+         extra={'evasion_code': 'EVASION-01', 'pairs_with': 'THREAT-01', 'sim_step': step, 'threat': threat})
+
+
+def evaluate_evasion_sensors_miss_delivery(conn, run_id, step):
+    """EVASION-02: Pump stays running & sensors agree with modeled water while actual delivery is tampered."""
+    step_rows = step_observations(conn, run_id, step, step)
+    by_src = {r['event']['source_id']: r for r in step_rows}
+    if not all(src in by_src for src in ('plant-model', 'sensor-a', 'sensor-b')):
+        return
+    p = by_src['plant-model']['event']['payload']
+    accepted = float(p.get('accepted_feed_mg_s') or 0.0)
+    delivery = float(p.get('actual_delivery_mg_s') or 0.0)
+    if not p.get('pump_running') or p.get('flow_l_s', 0) <= 0 or accepted <= 0 or abs(delivery - accepted) <= 0.01:
+        return
+    residual = float(p['modeled_residual_mg_l'])
+    sa_val = float(by_src['sensor-a']['event']['payload']['value'])
+    sb_val = float(by_src['sensor-b']['event']['payload']['value'])
+    if abs(sa_val - residual) > 0.015 or abs(sb_val - residual) > 0.015:
+        return
+    rows = [by_src['plant-model'], by_src['sensor-a'], by_src['sensor-b']]
+    conflicts = conflict_receipts(conn, rows)
+    reason = (
+        f'Defense evasion (EVASION-02): at step {step}, pump reports RUNNING and Sensor A ({sa_val:.3f}) & B ({sb_val:.3f}) '
+        f'still track modeled water ({residual:.3f} mg/L), hiding that actual delivery ({delivery:g} mg/s) was cut below accepted feed ({accepted:g} mg/s).'
+    )
+    threat = _threat(
+        'THREAT-02', 'Defense Evasion: Sensors & Pump Status Mask Delivery Cut', 'HIGH',
+        'Plant Operations Supervisor & Controls Engineer', 5,
+        'Do not rely solely on green pump-running status or sensor agreement; audit accepted feed vs. physical delivery immediately.',
+    )
+    save(conn, EVASION_DELIVERY_RULE, run_id, None, rows, ('FAIL', reason), conflicts=conflicts,
+         verdict_key='dosing-pump-1',
+         scope='Defense-evasion check (T0832 / T1562.006 ICS analogue). Sensors read water, not pump stroke.',
+         extra={'evasion_code': 'EVASION-02', 'pairs_with': 'THREAT-02', 'sim_step': step, 'threat': threat})
 
 
 def evaluate_unannounced_sensor_gap(conn, run_id, step):
@@ -560,6 +642,8 @@ def process_assurance(store, event):
             ).fetchall():
                 evaluate_delayed_response(conn, run_id, row['change_id'])
         evaluate_unannounced_sensor_gap(conn, run_id, step)
+        evaluate_evasion_reporting_blocked(conn, run_id, step)
+        evaluate_evasion_sensors_miss_delivery(conn, run_id, step)
 
 
 def sweep_pending(store):

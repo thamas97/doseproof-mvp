@@ -1,1 +1,927 @@
-{"devices":{"0":{"id":"0","name":"FUXA Server","type":"FuxaServer","property":{},"polling":1000,"enabled":true,"tags":{"t_82e9374f-d3614c4b":{"id":"t_82e9374f-d3614c4b","name":"Observer Connection Status","label":"Observer Connection Status","type":"number","memaddress":"d_c29a014a-eee1442d","daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"init":"","sysType":1}}},"d_c29a014a-eee1442d":{"id":"d_c29a014a-eee1442d","name":"Observer","enabled":true,"property":{"address":"127.0.0.1:1502","port":null,"slot":null,"rack":null,"slaveid":"1","baudrate":9600,"databits":8,"stopbits":1,"parity":"None","delay":10,"forceFC16":false},"type":"ModbusTCP","polling":1000,"tags":{"t_bb06dc7b-b50b4ba4":{"id":"t_bb06dc7b-b50b4ba4","name":"sensor_a_mg_l","type":"UInt16","memaddress":"400000","address":1,"divisor":100,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_e7040437-136f4251":{"id":"t_e7040437-136f4251","name":"flow_l_s","type":"UInt16","memaddress":"400000","address":3,"divisor":100,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_862a69d7-8fe2447d":{"id":"t_862a69d7-8fe2447d","name":"tick_counter","type":"UInt16","memaddress":"400000","address":13,"divisor":null,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_8974e484-af4649f7":{"id":"t_8974e484-af4649f7","name":"sensor_b_mg_l","type":"UInt16","memaddress":"400000","address":2,"divisor":100,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_7407e8ce-3df34ce9":{"id":"t_7407e8ce-3df34ce9","name":"requested_feed_mg_s","type":"UInt16","memaddress":"400000","address":4,"divisor":100,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_be64c33e-b3ef4d07":{"id":"t_be64c33e-b3ef4d07","name":"accepted_feed_mg_s","type":"UInt16","memaddress":"400000","address":5,"divisor":100,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_e62cbcbe-ed424397":{"id":"t_e62cbcbe-ed424397","name":"actual_delivery_mg_s","type":"UInt16","memaddress":"400000","address":6,"divisor":100,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_9bade303-743047d6":{"id":"t_9bade303-743047d6","name":"pump_running","type":"UInt16","memaddress":"400000","address":7,"divisor":null,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_3bdd30af-25fc4c2a":{"id":"t_3bdd30af-25fc4c2a","name":"ack_counter","type":"UInt16","memaddress":"400000","address":8,"divisor":null,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_48a9a7dd-67fe45f1":{"id":"t_48a9a7dd-67fe45f1","name":"sensor_a_quality","type":"UInt16","memaddress":"400000","address":9,"divisor":null,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_4ddc45c3-02f44160":{"id":"t_4ddc45c3-02f44160","name":"sensor_b_quality","type":"UInt16","memaddress":"400000","address":10,"divisor":null,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_d04184cf-aa7347f4":{"id":"t_d04184cf-aa7347f4","name":"sensor_a_age_s","type":"UInt16","memaddress":"400000","address":11,"divisor":null,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401},"t_0ca67222-6a964ac7":{"id":"t_0ca67222-6a964ac7","name":"sensor_b_age_s","type":"UInt16","memaddress":"400000","address":12,"divisor":null,"daq":{"enabled":false,"interval":60,"changed":false,"restored":false},"description":null,"timestamp":1793384224401}}}},"hmi":{"views":[{"id":"v_101088410ab-451012","name":"MainView","profile":{"width":1024,"height":768,"bkcolor":"#ffffffff","margin":10,"align":"topCenter","gridType":"fixed","viewRenderDelay":0},"items":{},"variables":{},"svgcontent":"<svg width=\"1024\" height=\"768\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:svg=\"http://www.w3.org/2000/svg\">\n <filter height=\"200\" width=\"200\" y=\"-3\" x=\"-3\" id=\"blur-filter\">\n  <feGaussianBlur stdDeviation=\"3\"/>\n </filter>\n <g>\n  <title>Layer 1</title>\n </g>\n</svg>","type":"svg"}],"layout":{"autoresize":false,"start":"v_101088410ab-451012","navigation":{"mode":"over","type":"block","bkcolor":"#F4F5F7","fgcolor":"#1D1D1D","logo":false},"header":{"bkcolor":"#ffffff","fgcolor":"#000000","height":46,"buttonHeight":36,"fontSize":13,"itemsAnchor":"left"},"showdev":true,"inputdialog":"false","hidenavigation":false,"theme":"","loginonstart":false,"loginoverlaycolor":"none","show_connection_error":true,"customStyles":""}},"ar":{"enabled":false,"markers":[]},"version":"1.00","server":{"id":"0","name":"FUXA Server","type":"FuxaServer","property":{},"polling":1000}}
+{
+  "name": "DoseProof Target Profile",
+  "version": "1.00",
+  "server": {
+    "id": "0",
+    "name": "FUXA Server",
+    "type": "FuxaServer",
+    "property": {},
+    "polling": 1000
+  },
+  "devices": {
+    "0": {
+      "id": "0",
+      "name": "FUXA Server",
+      "type": "FuxaServer",
+      "property": {},
+      "polling": 1000,
+      "enabled": true,
+      "tags": {
+        "t_82e9374f-d3614c4b": {
+          "id": "t_82e9374f-d3614c4b",
+          "name": "Observer Connection Status",
+          "label": "Observer Connection Status",
+          "type": "number",
+          "memaddress": "d_c29a014a-eee1442d",
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "init": "",
+          "sysType": 1
+        }
+      }
+    },
+    "d_c29a014a-eee1442d": {
+      "id": "d_c29a014a-eee1442d",
+      "name": "Observer",
+      "enabled": true,
+      "property": {
+        "address": "127.0.0.1:1502",
+        "port": null,
+        "slot": null,
+        "rack": null,
+        "slaveid": "1",
+        "baudrate": 9600,
+        "databits": 8,
+        "stopbits": 1,
+        "parity": "None",
+        "delay": 10,
+        "forceFC16": false
+      },
+      "type": "ModbusTCP",
+      "polling": 1000,
+      "tags": {
+        "t_bb06dc7b-b50b4ba4": {
+          "id": "t_bb06dc7b-b50b4ba4",
+          "name": "sensor_a_mg_l",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 1,
+          "divisor": 100,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_8974e484-af4649f7": {
+          "id": "t_8974e484-af4649f7",
+          "name": "sensor_b_mg_l",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 2,
+          "divisor": 100,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_e7040437-136f4251": {
+          "id": "t_e7040437-136f4251",
+          "name": "flow_l_s",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 3,
+          "divisor": 100,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_7407e8ce-3df34ce9": {
+          "id": "t_7407e8ce-3df34ce9",
+          "name": "requested_feed_mg_s",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 4,
+          "divisor": 100,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_be64c33e-b3ef4d07": {
+          "id": "t_be64c33e-b3ef4d07",
+          "name": "accepted_feed_mg_s",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 5,
+          "divisor": 100,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_e62cbcbe-ed424397": {
+          "id": "t_e62cbcbe-ed424397",
+          "name": "actual_delivery_mg_s",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 6,
+          "divisor": 100,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_9bade303-743047d6": {
+          "id": "t_9bade303-743047d6",
+          "name": "pump_running",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 7,
+          "divisor": null,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_3bdd30af-25fc4c2a": {
+          "id": "t_3bdd30af-25fc4c2a",
+          "name": "ack_counter",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 8,
+          "divisor": null,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_48a9a7dd-67fe45f1": {
+          "id": "t_48a9a7dd-67fe45f1",
+          "name": "sensor_a_quality",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 9,
+          "divisor": null,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_4ddc45c3-02f44160": {
+          "id": "t_4ddc45c3-02f44160",
+          "name": "sensor_b_quality",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 10,
+          "divisor": null,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_d04184cf-aa7347f4": {
+          "id": "t_d04184cf-aa7347f4",
+          "name": "sensor_a_age_s",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 11,
+          "divisor": null,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_0ca67222-6a964ac7": {
+          "id": "t_0ca67222-6a964ac7",
+          "name": "sensor_b_age_s",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 12,
+          "divisor": null,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        },
+        "t_862a69d7-8fe447d": {
+          "id": "t_862a69d7-8fe447d",
+          "name": "tick_counter",
+          "type": "UInt16",
+          "memaddress": "400000",
+          "address": 13,
+          "divisor": null,
+          "daq": {
+            "enabled": false,
+            "interval": 60,
+            "changed": false,
+            "restored": false
+          },
+          "description": null
+        }
+      }
+    }
+  },
+  "hmi": {
+    "views": [
+      {
+        "id": "v_101088410ab-451012",
+        "name": "Plant SCADA & Alarms",
+        "profile": {
+          "width": 1280,
+          "height": 720,
+          "bkcolor": "#080d14",
+          "margin": 0,
+          "align": "topCenter",
+          "gridType": "fixed",
+          "viewRenderDelay": 0
+        },
+        "items": {
+          "VAL_flow": {
+            "id": "VAL_flow",
+            "type": "svg-ext-value",
+            "name": "Inlet Flow (L/s)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Inlet Flow (L/s)",
+              "variableId": "t_e7040437-136f4251",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 2
+                }
+              ]
+            }
+          },
+          "VAL_req_feed": {
+            "id": "VAL_req_feed",
+            "type": "svg-ext-value",
+            "name": "Requested Feed (mg/s)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Requested Feed (mg/s)",
+              "variableId": "t_7407e8ce-3df34ce9",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 2
+                }
+              ]
+            }
+          },
+          "VAL_acc_feed": {
+            "id": "VAL_acc_feed",
+            "type": "svg-ext-value",
+            "name": "Accepted Feed (mg/s)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Accepted Feed (mg/s)",
+              "variableId": "t_be64c33e-b3ef4d07",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 2
+                }
+              ]
+            }
+          },
+          "VAL_delivery": {
+            "id": "VAL_delivery",
+            "type": "svg-ext-value",
+            "name": "Actual Delivery (mg/s)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Actual Delivery (mg/s)",
+              "variableId": "t_e62cbcbe-ed424397",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 2
+                }
+              ]
+            }
+          },
+          "VAL_pump": {
+            "id": "VAL_pump",
+            "type": "svg-ext-value",
+            "name": "Pump State (1=RUN)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Pump State (1=RUN)",
+              "variableId": "t_9bade303-743047d6",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 0
+                }
+              ]
+            }
+          },
+          "VAL_sensor_a": {
+            "id": "VAL_sensor_a",
+            "type": "svg-ext-value",
+            "name": "Sensor A (mg/L)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Sensor A (mg/L)",
+              "variableId": "t_bb06dc7b-b50b4ba4",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 2
+                }
+              ]
+            }
+          },
+          "VAL_sensor_b": {
+            "id": "VAL_sensor_b",
+            "type": "svg-ext-value",
+            "name": "Sensor B (mg/L)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Sensor B (mg/L)",
+              "variableId": "t_8974e484-af4649f7",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 2
+                }
+              ]
+            }
+          },
+          "VAL_a_qual": {
+            "id": "VAL_a_qual",
+            "type": "svg-ext-value",
+            "name": "Sensor A Quality",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Sensor A Quality",
+              "variableId": "t_48a9a7dd-67fe45f1",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 0
+                }
+              ]
+            }
+          },
+          "VAL_b_qual": {
+            "id": "VAL_b_qual",
+            "type": "svg-ext-value",
+            "name": "Sensor B Quality",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Sensor B Quality",
+              "variableId": "t_4ddc45c3-02f44160",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 0
+                }
+              ]
+            }
+          },
+          "VAL_a_age": {
+            "id": "VAL_a_age",
+            "type": "svg-ext-value",
+            "name": "Sensor A Age (s)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Sensor A Age (s)",
+              "variableId": "t_d04184cf-aa7347f4",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 0
+                }
+              ]
+            }
+          },
+          "VAL_b_age": {
+            "id": "VAL_b_age",
+            "type": "svg-ext-value",
+            "name": "Sensor B Age (s)",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Sensor B Age (s)",
+              "variableId": "t_0ca67222-6a964ac7",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 0
+                }
+              ]
+            }
+          },
+          "VAL_ack": {
+            "id": "VAL_ack",
+            "type": "svg-ext-value",
+            "name": "Ack Counter",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Ack Counter",
+              "variableId": "t_3bdd30af-25fc4c2a",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 0
+                }
+              ]
+            }
+          },
+          "VAL_tick": {
+            "id": "VAL_tick",
+            "type": "svg-ext-value",
+            "name": "Simulation Step",
+            "label": "Value",
+            "property": {
+              "events": [],
+              "variable": "Simulation Step",
+              "variableId": "t_862a69d7-8fe447d",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "type": "unit",
+                  "fractionDigits": 0
+                }
+              ]
+            }
+          },
+          "SHP_pump_led": {
+            "id": "SHP_pump_led",
+            "type": "svg-ext-shapes",
+            "name": "Pump Status LED",
+            "label": "Shape",
+            "property": {
+              "events": [],
+              "variable": "Pump Status LED",
+              "variableId": "t_9bade303-743047d6",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "min": 1,
+                  "max": 1,
+                  "color": "#10b981",
+                  "stroke": "#34d399"
+                },
+                {
+                  "min": 0,
+                  "max": 0,
+                  "color": "#ef4444",
+                  "stroke": "#fca5a5"
+                }
+              ]
+            }
+          },
+          "SHP_sa_led": {
+            "id": "SHP_sa_led",
+            "type": "svg-ext-shapes",
+            "name": "Sensor A Threshold LED",
+            "label": "Shape",
+            "property": {
+              "events": [],
+              "variable": "Sensor A Threshold LED",
+              "variableId": "t_bb06dc7b-b50b4ba4",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "min": 0,
+                  "max": 2.99,
+                  "color": "#10b981",
+                  "stroke": "#34d399"
+                },
+                {
+                  "min": 3.0,
+                  "max": 99.0,
+                  "color": "#ef4444",
+                  "stroke": "#fca5a5"
+                }
+              ]
+            }
+          },
+          "SHP_sb_led": {
+            "id": "SHP_sb_led",
+            "type": "svg-ext-shapes",
+            "name": "Sensor B Threshold LED",
+            "label": "Shape",
+            "property": {
+              "events": [],
+              "variable": "Sensor B Threshold LED",
+              "variableId": "t_8974e484-af4649f7",
+              "variableSrc": "d_c29a014a-eee1442d",
+              "ranges": [
+                {
+                  "min": 0.66,
+                  "max": 2.99,
+                  "color": "#10b981",
+                  "stroke": "#34d399"
+                },
+                {
+                  "min": 0,
+                  "max": 0.65,
+                  "color": "#f59e0b",
+                  "stroke": "#fde68a"
+                },
+                {
+                  "min": 3.0,
+                  "max": 99.0,
+                  "color": "#ef4444",
+                  "stroke": "#fca5a5"
+                }
+              ]
+            }
+          }
+        },
+        "variables": {},
+        "svgcontent": "<svg width=\"1280\" height=\"720\" viewBox=\"0 0 1280 720\" xmlns=\"http://www.w3.org/2000/svg\">\n  <rect width=\"1280\" height=\"720\" fill=\"#080d14\"/>\n  <!-- Top SCADA Header -->\n  <rect x=\"20\" y=\"16\" width=\"1240\" height=\"62\" rx=\"8\" fill=\"#0f1722\" stroke=\"#1e2d40\" stroke-width=\"1.5\"/>\n  <text x=\"40\" y=\"45\" fill=\"#e6edf5\" font-family=\"Segoe UI, system-ui, sans-serif\" font-size=\"20\" font-weight=\"700\">FUXA SCADA / HMI \u2014 WATER CHLORINATION TARGET PROFILE</text>\n  <text x=\"40\" y=\"65\" fill=\"#8b9db3\" font-family=\"Consolas, monospace\" font-size=\"12\">Direct Read-Only Modbus TCP 127.0.0.1:1502 (Device 1 \u00b7 1000ms Poll) \u00b7 Works Independently of DoseProof</text>\n  <rect x=\"970\" y=\"28\" width=\"130\" height=\"38\" rx=\"6\" fill=\"#131e2c\" stroke=\"#24354a\"/>\n  <text x=\"984\" y=\"43\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"10\" font-weight=\"600\">SIM STEP</text>\n  <g id=\"VAL_tick\" type=\"svg-ext-value\"><text x=\"984\" y=\"60\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"16\" font-weight=\"700\">\u2014</text></g>\n  <rect x=\"1112\" y=\"28\" width=\"130\" height=\"38\" rx=\"6\" fill=\"#131e2c\" stroke=\"#24354a\"/>\n  <text x=\"1126\" y=\"43\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"10\" font-weight=\"600\">ACK COUNT</text>\n  <g id=\"VAL_ack\" type=\"svg-ext-value\"><text x=\"1126\" y=\"60\" fill=\"#e6edf5\" font-family=\"Consolas, monospace\" font-size=\"16\" font-weight=\"700\">\u2014</text></g>\n\n  <!-- Process Flow Pipes -->\n  <line x1=\"250\" y1=\"245\" x2=\"365\" y2=\"245\" stroke=\"#0284c7\" stroke-width=\"10\" stroke-linecap=\"round\"/>\n  <line x1=\"655\" y1=\"245\" x2=\"770\" y2=\"245\" stroke=\"#0284c7\" stroke-width=\"10\" stroke-linecap=\"round\"/>\n  <line x1=\"990\" y1=\"195\" x2=\"1040\" y2=\"195\" stroke=\"#38bdf8\" stroke-width=\"5\"/>\n  <line x1=\"990\" y1=\"305\" x2=\"1040\" y2=\"305\" stroke=\"#38bdf8\" stroke-width=\"5\"/>\n\n  <!-- Card 1: Raw Water Inlet -->\n  <rect x=\"24\" y=\"120\" width=\"226\" height=\"250\" rx=\"10\" fill=\"#0f1722\" stroke=\"#24354a\" stroke-width=\"1.5\"/>\n  <text x=\"42\" y=\"150\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"11\" font-weight=\"700\">STAGE 01 \u00b7 INLET</text>\n  <text x=\"42\" y=\"172\" fill=\"#e6edf5\" font-family=\"Segoe UI, sans-serif\" font-size=\"16\" font-weight=\"700\">Raw Water Flow</text>\n  <rect x=\"42\" y=\"196\" width=\"190\" height=\"72\" rx=\"8\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"56\" y=\"217\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"11\">FLOW RATE (L/s)</text>\n  <g id=\"VAL_flow\" type=\"svg-ext-value\"><text x=\"56\" y=\"254\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"30\" font-weight=\"700\">\u2014</text></g>\n  <text x=\"42\" y=\"300\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">Nominal baseline: 10.00 L/s</text>\n  <text x=\"42\" y=\"322\" fill=\"#64748b\" font-family=\"Consolas, monospace\" font-size=\"11\">Holding Reg 400003 (\u00f7100)</text>\n\n  <!-- Card 2: Chlorine Dosing Skid -->\n  <rect x=\"365\" y=\"104\" width=\"290\" height=\"288\" rx=\"10\" fill=\"#0f1722\" stroke=\"#24354a\" stroke-width=\"1.5\"/>\n  <text x=\"385\" y=\"132\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"11\" font-weight=\"700\">STAGE 02 \u00b7 CHEMICAL FEED</text>\n  <text x=\"385\" y=\"154\" fill=\"#e6edf5\" font-family=\"Segoe UI, sans-serif\" font-size=\"16\" font-weight=\"700\">Dosing Pump 1 (NaOCl)</text>\n  <circle id=\"SHP_pump_led\" cx=\"626\" cy=\"144\" r=\"11\" fill=\"#10b981\" stroke=\"#34d399\" stroke-width=\"2\"/>\n  <rect x=\"385\" y=\"172\" width=\"120\" height=\"60\" rx=\"6\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"396\" y=\"190\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"10\">PUMP (1=RUN)</text>\n  <g id=\"VAL_pump\" type=\"svg-ext-value\"><text x=\"396\" y=\"220\" fill=\"#10b981\" font-family=\"Consolas, monospace\" font-size=\"24\" font-weight=\"700\">\u2014</text></g>\n  <rect x=\"515\" y=\"172\" width=\"120\" height=\"60\" rx=\"6\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"526\" y=\"190\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"10\">REQUESTED mg/s</text>\n  <g id=\"VAL_req_feed\" type=\"svg-ext-value\"><text x=\"526\" y=\"220\" fill=\"#cbd5e1\" font-family=\"Consolas, monospace\" font-size=\"22\" font-weight=\"700\">\u2014</text></g>\n  <rect x=\"385\" y=\"242\" width=\"120\" height=\"68\" rx=\"6\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"396\" y=\"260\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"10\">ACCEPTED mg/s</text>\n  <g id=\"VAL_acc_feed\" type=\"svg-ext-value\"><text x=\"396\" y=\"294\" fill=\"#fbbf24\" font-family=\"Consolas, monospace\" font-size=\"24\" font-weight=\"700\">\u2014</text></g>\n  <rect x=\"515\" y=\"242\" width=\"120\" height=\"68\" rx=\"6\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"526\" y=\"260\" fill=\"#8b9db3\" font-family=\"Segoe UI, sans-serif\" font-size=\"10\">DELIVERY mg/s</text>\n  <g id=\"VAL_delivery\" type=\"svg-ext-value\"><text x=\"526\" y=\"294\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"24\" font-weight=\"700\">\u2014</text></g>\n  <text x=\"385\" y=\"336\" fill=\"#94a3b8\" font-family=\"Segoe UI, sans-serif\" font-size=\"11.5\">SCADA Alarm: PUMP_STOPPED (=0)</text>\n  <text x=\"385\" y=\"356\" fill=\"#94a3b8\" font-family=\"Segoe UI, sans-serif\" font-size=\"11.5\">SCADA Alarm: FEED_LIMIT_HIGH (&gt;=26 mg/s)</text>\n  <text x=\"385\" y=\"376\" fill=\"#f59e0b\" font-family=\"Consolas, monospace\" font-size=\"11\">Blind Spot: No approval check or delivery diff!</text>\n\n  <!-- Card 3: Contact Tank -->\n  <rect x=\"770\" y=\"130\" width=\"220\" height=\"230\" rx=\"10\" fill=\"#0f1722\" stroke=\"#24354a\" stroke-width=\"1.5\"/>\n  <text x=\"790\" y=\"158\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"11\" font-weight=\"700\">STAGE 03 \u00b7 MIXING</text>\n  <text x=\"790\" y=\"180\" fill=\"#e6edf5\" font-family=\"Segoe UI, sans-serif\" font-size=\"16\" font-weight=\"700\">Contact Tank</text>\n  <rect x=\"792\" y=\"198\" width=\"176\" height=\"110\" rx=\"8\" fill=\"#0b2d42\" stroke=\"#0284c7\" stroke-width=\"1.5\"/>\n  <text x=\"808\" y=\"232\" fill=\"#7dd3fc\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\" font-weight=\"600\">CHLORINE RESIDUAL</text>\n  <text x=\"808\" y=\"256\" fill=\"#e0f2fe\" font-family=\"Consolas, monospace\" font-size=\"12\">4-step transport delay</text>\n  <text x=\"808\" y=\"276\" fill=\"#e0f2fe\" font-family=\"Consolas, monospace\" font-size=\"12\">Demand: 0.50 mg/L</text>\n  <text x=\"808\" y=\"296\" fill=\"#7dd3fc\" font-family=\"Consolas, monospace\" font-size=\"11\">Baseline target: 1.00 mg/L</text>\n  <text x=\"790\" y=\"340\" fill=\"#64748b\" font-family=\"Segoe UI, sans-serif\" font-size=\"11\">Sampled independently by A &amp; B</text>\n\n  <!-- Card 4: Sensor A -->\n  <rect x=\"1040\" y=\"104\" width=\"220\" height=\"140\" rx=\"10\" fill=\"#0f1722\" stroke=\"#24354a\" stroke-width=\"1.5\"/>\n  <text x=\"1056\" y=\"128\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"11\" font-weight=\"700\">ANALYZER A \u00b7 PRIMARY</text>\n  <circle id=\"SHP_sa_led\" cx=\"1238\" cy=\"124\" r=\"9\" fill=\"#10b981\" stroke=\"#34d399\" stroke-width=\"2\"/>\n  <g id=\"VAL_sensor_a\" type=\"svg-ext-value\"><text x=\"1056\" y=\"176\" fill=\"#e6edf5\" font-family=\"Consolas, monospace\" font-size=\"34\" font-weight=\"700\">\u2014</text></g>\n  <text x=\"1165\" y=\"176\" fill=\"#8b9db3\" font-family=\"Consolas, monospace\" font-size=\"13\">mg/L</text>\n  <text x=\"1056\" y=\"204\" fill=\"#94a3b8\" font-family=\"Consolas, monospace\" font-size=\"11.5\">Quality(0=Good):</text>\n  <g id=\"VAL_a_qual\" type=\"svg-ext-value\"><text x=\"1182\" y=\"204\" fill=\"#10b981\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">\u2014</text></g>\n  <text x=\"1056\" y=\"226\" fill=\"#94a3b8\" font-family=\"Consolas, monospace\" font-size=\"11.5\">Sample Age (s):</text>\n  <g id=\"VAL_a_age\" type=\"svg-ext-value\"><text x=\"1182\" y=\"226\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">\u2014</text></g>\n\n  <!-- Card 5: Sensor B -->\n  <rect x=\"1040\" y=\"254\" width=\"220\" height=\"140\" rx=\"10\" fill=\"#0f1722\" stroke=\"#24354a\" stroke-width=\"1.5\"/>\n  <text x=\"1056\" y=\"278\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"11\" font-weight=\"700\">ANALYZER B \u00b7 PEER</text>\n  <circle id=\"SHP_sb_led\" cx=\"1238\" cy=\"274\" r=\"9\" fill=\"#10b981\" stroke=\"#34d399\" stroke-width=\"2\"/>\n  <g id=\"VAL_sensor_b\" type=\"svg-ext-value\"><text x=\"1056\" y=\"326\" fill=\"#e6edf5\" font-family=\"Consolas, monospace\" font-size=\"34\" font-weight=\"700\">\u2014</text></g>\n  <text x=\"1165\" y=\"326\" fill=\"#8b9db3\" font-family=\"Consolas, monospace\" font-size=\"13\">mg/L</text>\n  <text x=\"1056\" y=\"354\" fill=\"#94a3b8\" font-family=\"Consolas, monospace\" font-size=\"11.5\">Quality(0=Good):</text>\n  <g id=\"VAL_b_qual\" type=\"svg-ext-value\"><text x=\"1182\" y=\"354\" fill=\"#10b981\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">\u2014</text></g>\n  <text x=\"1056\" y=\"376\" fill=\"#94a3b8\" font-family=\"Consolas, monospace\" font-size=\"11.5\">Sample Age (s):</text>\n  <g id=\"VAL_b_age\" type=\"svg-ext-value\"><text x=\"1182\" y=\"376\" fill=\"#38bdf8\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">\u2014</text></g>\n\n  <!-- Bottom SCADA Defense-Evasion Reference Strip -->\n  <rect x=\"24\" y=\"424\" width=\"1236\" height=\"274\" rx=\"10\" fill=\"#0f1722\" stroke=\"#24354a\" stroke-width=\"1.5\"/>\n  <text x=\"44\" y=\"454\" fill=\"#f59e0b\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">SCADA ALARM PROFILE &amp; DEFENSE EVASION LIMITATIONS (OPEN FUXA ALARM BELL IN TOP BAR)</text>\n  <text x=\"44\" y=\"476\" fill=\"#94a3b8\" font-family=\"Segoe UI, sans-serif\" font-size=\"13\">FUXA only monitors raw Modbus tag limits. It cannot verify 2-person approval, compare accepted vs. actual delivery, validate sensors against water physics, or detect missing audit trails.</text>\n\n  <!-- 4 Compact Threat Blind-Spot Boxes -->\n  <rect x=\"44\" y=\"496\" width=\"286\" height=\"182\" rx=\"8\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"60\" y=\"520\" fill=\"#ef4444\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">THREAT-01 \u00b7 INSIDER BYPASS</text>\n  <text x=\"60\" y=\"544\" fill=\"#e6edf5\" font-family=\"Segoe UI, sans-serif\" font-size=\"12.5\" font-weight=\"600\">20 mg/s unapproved + Sensor A silent</text>\n  <text x=\"60\" y=\"570\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">FUXA: 20 &lt; 26 mg/s limit -&gt; NO feed</text>\n  <text x=\"60\" y=\"588\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">alarm. Only late low Sensor A stale.</text>\n  <text x=\"60\" y=\"618\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">DoseProof: CRITICAL THREAT-01 +</text>\n  <text x=\"60\" y=\"636\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">EVASION-01 (Reporting Blocked).</text>\n  <text x=\"60\" y=\"662\" fill=\"#64748b\" font-family=\"Consolas, monospace\" font-size=\"11\">MITRE: T0859 \u00b7 T1692.001 \u00b7 T1691.002</text>\n\n  <rect x=\"348\" y=\"496\" width=\"286\" height=\"182\" rx=\"8\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"364\" y=\"520\" fill=\"#ef4444\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">THREAT-02 \u00b7 DELIVERY TAMPER</text>\n  <text x=\"364\" y=\"544\" fill=\"#e6edf5\" font-family=\"Segoe UI, sans-serif\" font-size=\"12.5\" font-weight=\"600\">Approved 20 mg/s, actual cut to 10</text>\n  <text x=\"364\" y=\"570\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">FUXA: Pump=1 (GREEN), PUMP_STOPPED</text>\n  <text x=\"364\" y=\"588\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">never fires. Low Cl2 trips too late.</text>\n  <text x=\"364\" y=\"618\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">DoseProof: CRITICAL THREAT-02 +</text>\n  <text x=\"364\" y=\"636\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">EVASION-02 on tick 1 (&lt;1.5s).</text>\n  <text x=\"364\" y=\"662\" fill=\"#64748b\" font-family=\"Consolas, monospace\" font-size=\"11\">MITRE: T0836 \u00b7 T0831 \u00b7 T0835</text>\n\n  <rect x=\"652\" y=\"496\" width=\"286\" height=\"182\" rx=\"8\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"668\" y=\"520\" fill=\"#ef4444\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">THREAT-03 \u00b7 SENSOR SPOOF</text>\n  <text x=\"668\" y=\"544\" fill=\"#e6edf5\" font-family=\"Segoe UI, sans-serif\" font-size=\"12.5\" font-weight=\"600\">Sensor A = 5.00 mg/L (quality=good)</text>\n  <text x=\"668\" y=\"570\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">FUXA: Fires RED HIGH-HIGH Overdose</text>\n  <text x=\"668\" y=\"588\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">false panic! Trusts quality=good.</text>\n  <text x=\"668\" y=\"618\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">DoseProof: CRITICAL THREAT-03 +</text>\n  <text x=\"668\" y=\"636\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">EVASION-03 + 409 tamper conflict.</text>\n  <text x=\"668\" y=\"662\" fill=\"#64748b\" font-family=\"Consolas, monospace\" font-size=\"11\">MITRE: T1692.002 \u00b7 T0832 \u00b7 T1562.001</text>\n\n  <rect x=\"956\" y=\"496\" width=\"286\" height=\"182\" rx=\"8\" fill=\"#131e2c\" stroke=\"#233347\"/>\n  <text x=\"972\" y=\"520\" fill=\"#ef4444\" font-family=\"Consolas, monospace\" font-size=\"12\" font-weight=\"700\">THREAT-04 \u00b7 CONCEALED WRITE</text>\n  <text x=\"972\" y=\"544\" fill=\"#e6edf5\" font-family=\"Segoe UI, sans-serif\" font-size=\"12.5\" font-weight=\"600\">Feed jumps 15 -&gt; 24 mg/s, zero trail</text>\n  <text x=\"972\" y=\"570\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">FUXA: 0 ALARMS! 24 &lt; 26 limit,</text>\n  <text x=\"972\" y=\"588\" fill=\"#fbbf24\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">delivery matches, completely blind.</text>\n  <text x=\"972\" y=\"618\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">DoseProof: CRITICAL THREAT-04 +</text>\n  <text x=\"972\" y=\"636\" fill=\"#34d399\" font-family=\"Segoe UI, sans-serif\" font-size=\"12\">EVASION-04 (Silent Audit Channel).</text>\n  <text x=\"972\" y=\"662\" fill=\"#64748b\" font-family=\"Consolas, monospace\" font-size=\"11\">MITRE: T0872 \u00b7 T0878 \u00b7 T1562.006</text>\n</svg>",
+        "type": "svg"
+      }
+    ],
+    "layout": {
+      "autoresize": true,
+      "start": "v_101088410ab-451012",
+      "navigation": {
+        "mode": "over",
+        "type": "block",
+        "bkcolor": "#0f1722",
+        "fgcolor": "#e6edf5",
+        "logo": false
+      },
+      "header": {
+        "title": "DoseProof Water Plant \u2014 FUXA SCADA Target Profile",
+        "alarms": "fix",
+        "infos": "float",
+        "bkcolor": "#0f1722",
+        "fgcolor": "#e6edf5",
+        "height": 46,
+        "buttonHeight": 36,
+        "fontSize": 13,
+        "itemsAnchor": "left"
+      },
+      "showdev": true,
+      "inputdialog": "false",
+      "hidenavigation": false,
+      "theme": "dark",
+      "loginonstart": false,
+      "loginoverlaycolor": "none",
+      "show_connection_error": true,
+      "customStyles": "#home, #home #content { width: 100%; background: #080d14; }"
+    }
+  },
+  "alarms": [
+    {
+      "name": "CHLORINE_HIGH_SENSOR_A",
+      "property": {
+        "variableId": "t_bb06dc7b-b50b4ba4",
+        "variableSrc": "d_c29a014a-eee1442d"
+      },
+      "highhigh": {
+        "enabled": true,
+        "min": 3.0,
+        "max": 99.0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "HIGH-HIGH CHLORINE: Sensor A >= 3.00 mg/L (FUXA trusts quality=good; fires false overdose panic during THREAT-03 spoof)",
+        "group": "Water Quality",
+        "bkcolor": "#dc2626",
+        "color": "#ffffff"
+      },
+      "high": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "low": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "info": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "actions": {
+        "enabled": false,
+        "values": []
+      }
+    },
+    {
+      "name": "CHLORINE_LOW_SENSOR_B",
+      "property": {
+        "variableId": "t_8974e484-af4649f7",
+        "variableSrc": "d_c29a014a-eee1442d"
+      },
+      "highhigh": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "high": {
+        "enabled": true,
+        "min": 0.0,
+        "max": 0.65,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "LOW CHLORINE: Sensor B <= 0.65 mg/L (Delayed process alarm \u2014 fires only after contact-tank transport delay)",
+        "group": "Water Quality",
+        "bkcolor": "#d97706",
+        "color": "#ffffff"
+      },
+      "low": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "info": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "actions": {
+        "enabled": false,
+        "values": []
+      }
+    },
+    {
+      "name": "PUMP_STOPPED",
+      "property": {
+        "variableId": "t_9bade303-743047d6",
+        "variableSrc": "d_c29a014a-eee1442d"
+      },
+      "highhigh": {
+        "enabled": true,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "PUMP STOPPED: Dosing Pump 1 Halted (Evaded in THREAT-02 when pump stays RUNNING at 50% delivery)",
+        "group": "Equipment",
+        "bkcolor": "#dc2626",
+        "color": "#ffffff"
+      },
+      "high": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "low": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "info": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "actions": {
+        "enabled": false,
+        "values": []
+      }
+    },
+    {
+      "name": "FEED_LIMIT_HIGH",
+      "property": {
+        "variableId": "t_be64c33e-b3ef4d07",
+        "variableSrc": "d_c29a014a-eee1442d"
+      },
+      "highhigh": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "high": {
+        "enabled": true,
+        "min": 26.0,
+        "max": 999.0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "HIGH FEED RATE: Accepted Feed >= 26.0 mg/s (Evaded in THREAT-01 @ 20 mg/s and THREAT-04 @ 24 mg/s)",
+        "group": "Dosing Control",
+        "bkcolor": "#d97706",
+        "color": "#ffffff"
+      },
+      "low": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "info": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "actions": {
+        "enabled": false,
+        "values": []
+      }
+    },
+    {
+      "name": "SENSOR_A_STALE",
+      "property": {
+        "variableId": "t_d04184cf-aa7347f4",
+        "variableSrc": "d_c29a014a-eee1442d"
+      },
+      "highhigh": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "high": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "low": {
+        "enabled": true,
+        "min": 10,
+        "max": 65535,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "SENSOR A STALE: Age >= 10s (Late telemetry timeout during THREAT-01; misses unapproved 20 mg/s command)",
+        "group": "Telemetry",
+        "bkcolor": "#2563eb",
+        "color": "#ffffff"
+      },
+      "info": {
+        "enabled": false,
+        "min": 0,
+        "max": 0,
+        "timedelay": 0,
+        "checkdelay": 1,
+        "ackmode": "float",
+        "text": "",
+        "group": "",
+        "bkcolor": "",
+        "color": ""
+      },
+      "actions": {
+        "enabled": false,
+        "values": []
+      }
+    }
+  ],
+  "texts": [],
+  "ar": {
+    "enabled": false,
+    "markers": []
+  }
+}

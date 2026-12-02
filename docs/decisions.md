@@ -61,5 +61,16 @@ six-table SQLite category contract) were altered silently:
   (`scripts/start_mvp.py`), GitHub Actions CI (`.github/workflows/ci.yml`), and
   automated system-boundary + browser UI tests.
 
+- **Live 4-Threat Defense Evasion Demo & SOC Upgrade:** Added direct-Modbus FUXA
+  Target Profile (`fuxa/doseproof-target-profile.fuxap` with 5 native threshold
+  alarms polling `127.0.0.1:1502`), live plant scenario executor (`plant/scenarios.py`
+  + loopback `MVP_DEMO_MODE=1` presenter console on `:5000/scenarios`), four
+  rule-backed defense-evasion checks (`evasion-reporting-blocked-v1`,
+  `evasion-sensors-miss-delivery-v1`, `evasion-trusted-spoof-v1`,
+  `evasion-audit-silent-v1`), read-only `GET /api/report?format=json|md` and
+  `GET /intake/health`, single-command orchestrator (`scripts/start_demo.py`),
+  and the 4-tab dark SOC/SIEM dashboard (`dashboard/`). Shared `contracts/` files
+  and the 6-table SQLite schema remain unchanged.
+
 Human peer review, Emmanuel's GitHub onboarding, contract ratification, and
 `AC-00`–`AC-10` human acceptance remain **Pending / Not run**.

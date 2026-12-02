@@ -15,7 +15,19 @@ Imagine a simulated toy water treatment plant that adds chlorine to clean water.
 
 ## Current status
 
-This integration branch builds on the pending PR stack (PR #7, DPM-18, PR #8, PR #9) to connect the simulated plant, Operator Desk, FUXA process view, validating collector, SQLite storage, read-only evidence API, and upgraded operations dashboard. It adds autonomous pump/sensor fault checks, delayed water-response verification, pause heartbeats, single-request summary polling, and CI automation. All shared-contract extensions remain proposed for team review, and human peer review / `AC-00`–`AC-10` acceptance remain pending. See [the integrated evidence-path guide](docs/integrated-evidence-path.md) and [team decisions](docs/decisions.md) for boundaries and review status.
+`main` unifies the simulated water plant & Operator Desk (`plant/`), the direct-Modbus FUXA SCADA Target Profile (`fuxa/doseproof-target-profile.fuxap` with 5 native threshold alarms), the validating passive collector and immutable 6-table SQLite vault (`monitor/`), and the 4-tab dark SOC/SIEM console (`dashboard/`) with live FUXA-vs-DoseProof defense-evasion correlation, MITRE ATT&CK for ICS mapping, forensic report export, and CI automation. All shared-contract extensions remain documented for team review, and human peer review / `AC-00`–`AC-10` acceptance remain pending.
+
+## Live 4-Threat Defense Evasion Demo (One Command)
+
+Follow [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) or launch all 4 services (with automatic FUXA profile loading) using:
+
+```bash
+python3 scripts/start_demo.py --fresh-db
+```
+
+- **Operator Desk & Live Threat Console:** `http://127.0.0.1:5000/scenarios` (two-person approval desk at `/login`)
+- **FUXA SCADA Target Profile:** `http://127.0.0.1:1881` (direct Modbus TCP `127.0.0.1:1502`)
+- **DoseProof SOC / SIEM Console:** `http://127.0.0.1:5002` (strictly passive `GET`-only)
 
 ## Start here
 

@@ -11,7 +11,7 @@ import sys
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
 
 from monitor.storage import open_read_only
@@ -25,7 +25,9 @@ from monitor.assurance import (
     reference,
     step_observations,
 )
+from monitor.incident_report import build_incident_report, render_markdown_report
 from monitor.processing import RULE
+from monitor.threats import EVASION_RULES, build_soc_summary, enrich_threat
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('plant-model', 'sensor-a', 'sensor-b')
@@ -144,7 +146,29 @@ def _query_assurance(conn, run_id, limit):
         f'AND rule_id IN ({placeholders}) ORDER BY recorded_at_utc DESC, verdict_id LIMIT ?',
         (run_id, *AUTONOMOUS_RULES, limit),
     ).fetchall()
-    return [dict(json.loads(r['finding_json']), recorded_at_utc=r['recorded_at_utc']) for r in rows]
+    items = []
+    for r in rows:
+        doc = dict(json.loads(r['finding_json']), recorded_at_utc=r['recorded_at_utc'])
+        if doc.get('threat'):
+            doc['threat'] = enrich_threat(doc['threat'])
+        items.append(doc)
+    return items
+
+
+def _query_evasions(conn, run_id, limit):
+    placeholders = ','.join('?' for _ in EVASION_RULES)
+    rows = conn.execute(
+        f'SELECT recorded_at_utc,finding_json FROM verdicts WHERE run_id=? '
+        f'AND rule_id IN ({placeholders}) ORDER BY recorded_at_utc DESC, verdict_id LIMIT ?',
+        (run_id, *EVASION_RULES, limit),
+    ).fetchall()
+    items = []
+    for r in rows:
+        doc = dict(json.loads(r['finding_json']), recorded_at_utc=r['recorded_at_utc'])
+        if doc.get('threat'):
+            doc['threat'] = enrich_threat(doc['threat'])
+        items.append(doc)
+    return items
 
 
 def _query_sources(conn, run_id, now):
@@ -392,6 +416,7 @@ def create_app(path=None):
             findings_items = _query_findings(conn, run_id, limit) if run_id else []
             changes_items = _query_changes(conn, run_id, limit) if run_id else []
             assurance_items = _query_assurance(conn, run_id, limit) if run_id else []
+            evasions_items = _query_evasions(conn, run_id, limit) if run_id else []
             events_items = _query_events(
                 conn,
                 run_id,
@@ -403,6 +428,10 @@ def create_app(path=None):
             chart_events = _query_chart_events(conn, run_id, 180) if run_id else []
             err_rows = conn.execute('SELECT * FROM validation_errors ORDER BY recorded_at_utc DESC LIMIT ?', (min(limit, 50),)).fetchall()
             errors_items = [dict(r) for r in err_rows]
+            soc = build_soc_summary(
+                conn, run_id, source_items, findings_items, changes_items,
+                assurance_items, evasions_items, errors_items,
+            )
         return jsonify(
             run_id=run_id,
             server_time_utc=now.isoformat(),
@@ -419,10 +448,42 @@ def create_app(path=None):
             findings=findings_items,
             changes=changes_items,
             assurance=assurance_items,
+            evasions=evasions_items,
+            soc=soc,
             errors=errors_items,
             events=events_items,
             chart_events=chart_events,
         )
+
+    @app.get('/api/report')
+    def report():
+        run_id, limit = filters(('run_id', 'format', 'limit'))
+        fmt = (request.args.get('format') or 'json').lower()
+        if fmt not in ('json', 'md'):
+            abort(400, 'format must be json or md')
+        now = datetime.now(timezone.utc)
+        with closing(open_read_only(app.config['DATABASE'])) as conn:
+            run_id = selected_run(conn, run_id)
+            source_items, _paused, _reason = _query_sources(conn, run_id, now)
+            findings_items = _query_findings(conn, run_id, limit) if run_id else []
+            changes_items = _query_changes(conn, run_id, limit) if run_id else []
+            assurance_items = _query_assurance(conn, run_id, limit) if run_id else []
+            evasions_items = _query_evasions(conn, run_id, limit) if run_id else []
+            err_rows = conn.execute('SELECT * FROM validation_errors ORDER BY recorded_at_utc DESC LIMIT ?', (min(limit, 50),)).fetchall()
+            errors_items = [dict(r) for r in err_rows]
+            soc = build_soc_summary(
+                conn, run_id, source_items, findings_items, changes_items,
+                assurance_items, evasions_items, errors_items,
+            )
+            doc = build_incident_report(conn, run_id, soc, findings_items, changes_items, assurance_items, errors_items)
+        if fmt == 'md':
+            md = render_markdown_report(doc)
+            return Response(
+                md,
+                mimetype='text/markdown; charset=utf-8',
+                headers={'Content-Disposition': f'attachment; filename="doseproof-report-{run_id or "latest"}.md"'},
+            )
+        return jsonify(doc)
 
     return app
 

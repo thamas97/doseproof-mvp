@@ -65,6 +65,10 @@ def create_app(path=None):
             evaluate_change(store._conn, row['run_id'], row['change_id'])
             evaluate_delayed_response(store._conn, row['run_id'], row['change_id'])
 
+    @app.get('/intake/health')
+    def intake_health():
+        return jsonify(service='collector', status='ok'), 200
+
     @app.post('/intake/events')
     def intake():
         body = request.get_data(cache=False, as_text=False)

@@ -282,9 +282,42 @@ def execute_choice(client: CollectorClient, choice: str, delay: float) -> list[s
     return [rid]
 
 
+LIVE_MAP = {
+    '0': 'BASELINE',
+    '1': 'THREAT-01',
+    '2': 'THREAT-02',
+    '3': 'THREAT-03',
+    '4': 'THREAT-04',
+}
+
+
+def execute_live_choice(plant_url: str, choice: str) -> list[dict]:
+    base = plant_url.rstrip('/')
+    keys = ('0', '1', '2', '3', '4') if choice.lower() in ('all', 'a') else (choice,)
+    results = []
+    for k in keys:
+        if k not in LIVE_MAP:
+            raise ValueError(f'Unknown scenario: {choice}')
+        code = LIVE_MAP[k]
+        body = json.dumps({'scenario': code}).encode('utf-8')
+        req = urllib.request.Request(
+            f'{base}/api/scenarios/run',
+            data=body,
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            reply = json.loads(resp.read().decode('utf-8'))
+        print(f'\n>>> LIVE [{k}] {code} -> run {reply.get("run_id")}: {reply.get("message")}', flush=True)
+        results.append(reply)
+    return results
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description='Trigger live DoseProof cyber threat demo scenarios.')
-    parser.add_argument('--collector-url', default=default_collector_url(), help='Collector intake URL (default 127.0.0.1:5001/intake/events)')
+    parser.add_argument('--live', action='store_true', help='Trigger scenarios directly against the live Plant (:5000) so both FUXA (:1881) and DoseProof (:5002) react.')
+    parser.add_argument('--plant-url', default='http://127.0.0.1:5000', help='Operator Desk base URL for --live mode (default http://127.0.0.1:5000)')
+    parser.add_argument('--collector-url', default=default_collector_url(), help='Collector intake URL for standalone mode (default 127.0.0.1:5001/intake/events)')
     parser.add_argument('--scenario', choices=('0', '1', '2', '3', '4', 'all'), help='Run one scenario non-interactively and exit')
     parser.add_argument('--fast', action='store_true', help='Send events without inter-step demo delay')
     args = parser.parse_args(argv)
@@ -293,15 +326,22 @@ def main(argv=None) -> int:
     delay = 0.0 if args.fast else 0.15
 
     if args.scenario:
-        execute_choice(client, args.scenario, delay)
+        if args.live:
+            execute_live_choice(args.plant_url, args.scenario)
+        else:
+            execute_choice(client, args.scenario, delay)
         return 0
 
     print('========================================================================')
-    print(' DoseProof Live Threat Demo Runner (Collector -> SQLite -> Dashboard)')
-    print(f' Target Collector: {args.collector_url}')
+    if args.live:
+        print(' DoseProof LIVE Plant Threat Runner (Plant :5000 -> FUXA :1881 + SOC :5002)')
+        print(f' Target Plant: {args.plant_url}')
+    else:
+        print(' DoseProof Standalone Collector Threat Runner (Collector -> SQLite -> SOC)')
+        print(f' Target Collector: {args.collector_url}')
     print('========================================================================')
     while True:
-        print('\nChoose a live scenario to stream to the Evidence Dashboard:')
+        print('\nChoose a live scenario:')
         for key, (title, _fn) in SCENARIOS.items():
             print(f'  [{key}] {title}')
         print('  [A] Run ALL scenarios (0 -> 1 -> 2 -> 3 -> 4)')
@@ -310,10 +350,14 @@ def main(argv=None) -> int:
         if choice == 'q':
             return 0
         try:
-            execute_choice(client, choice, delay)
+            if args.live:
+                execute_live_choice(args.plant_url, choice)
+            else:
+                execute_choice(client, choice, delay)
         except (ValueError, RuntimeError, urllib.error.URLError, OSError) as exc:
             print(f'ERROR: {exc}', file=sys.stderr)
-            print('Check that the Collector is running (python scripts/start_mvp.py collector).', file=sys.stderr)
+            hint = 'python scripts/start_demo.py' if args.live else 'python scripts/start_mvp.py collector'
+            print(f'Check that the target service is running ({hint}).', file=sys.stderr)
 
 
 if __name__ == '__main__':

@@ -1,6 +1,5 @@
-"""Real headless Chromium browser E2E checks for Layer 8 Dashboard and Layer 1 Operator Desk."""
+"""Real headless Chromium browser E2E checks for the 4-tab SOC Dashboard and Operator Desk."""
 import asyncio
-import json
 import threading
 import time
 
@@ -38,7 +37,6 @@ def test_evidence_dashboard_renders_live_charts_assurance_pause_and_mobile_layou
     api_port = free_port()
     api_server, api_thread = _start_wsgi(api, api_port)
 
-    # Seed realistic evidence via collector test client: approved change + 8 steps + pause heartbeat
     client = collector.test_client()
     controller_port = free_port()
     settings = ServiceSettings('127.0.0.1', 0, controller_port, 0, 'http://127.0.0.1:9/none', tmp_path / 'evidence')
@@ -63,7 +61,7 @@ def test_evidence_dashboard_renders_live_charts_assurance_pause_and_mobile_layou
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             try:
-                page = browser.new_page(viewport={'width': 1440, 'height': 960})
+                page = browser.new_page(viewport={'width': 1440, 'height': 900})
                 console_errors = []
                 page_errors = []
                 api_calls = []
@@ -80,37 +78,46 @@ def test_evidence_dashboard_renders_live_charts_assurance_pause_and_mobile_layou
                 assert any('/api/summary' in url for url in api_calls)
                 assert not any('/api/runs' in url for url in api_calls)
 
-                # Verify all 4 charts rendered as SVG
+                # Verify zero full-page vertical scroll across all 4 tabs on 1440x900 desktop
+                for tab in ('overview', 'threats', 'assurance', 'logs'):
+                    page.click(f'#tab-btn-{tab}')
+                    page.wait_for_timeout(80)
+                    v_overflow = page.evaluate('() => document.documentElement.scrollHeight - window.innerHeight')
+                    assert v_overflow <= 2, f'Desktop vertical page scroll on tab {tab}: {v_overflow}px'
+
+                # Verify Tab 03 Assurance & MITRE Matrix
+                page.click('#tab-btn-assurance')
                 for chart_id in ('chart-residual', 'chart-delta', 'chart-flow', 'chart-delivery'):
                     assert page.locator(f'#{chart_id} svg').count() == 1
-
-                # Verify Change Assurance card (PASS) and Autonomous Delayed Response card (PASS)
                 assert 'PASS' in page.locator('#changes').inner_text()
                 assert 'PASS' in page.locator('#assurance').inner_text()
+                assert 'T0848' in page.locator('#mitre-matrix').inner_text()
 
-                # Filter event trail by event_type=command
+                # Verify Tab 04 Event Logs filtering + Immutable Raw Receipt Drawer
+                page.click('#tab-btn-logs')
                 page.select_option('#filter-type', 'command')
                 page.wait_for_function("() => document.querySelectorAll('#events tr').length === 1 && document.querySelector('#events').innerText.includes('command')")
                 page.click('#filter-clear')
                 page.wait_for_function("() => document.querySelectorAll('#events tr').length > 3")
 
-                # Click an Original proof button and verify human summary + raw drawer populate
                 page.locator('#events button.link-btn').first.click()
                 page.wait_for_function("() => document.querySelector('#receipt').textContent.includes('original_body_base64')")
                 assert 'SHA-256' in page.locator('#receipt-summary').inner_text()
 
-                # Emit pause heartbeat and verify SIMULATION PAUSED status banner (no false alarm)
+                # Emit pause heartbeat and verify SIMULATION PAUSED posture banner
                 time.sleep(0.02)
                 plant._control_run(USERS['tranos'], 'pause', plant.run_id)
                 hb_line = plant.publisher.jsonl_path.read_text(encoding='utf-8').splitlines()[-1]
                 assert client.post('/intake/events', data=hb_line.encode('utf-8'), content_type='application/json').status_code == 201
                 page.wait_for_function("() => document.querySelector('#global-status').textContent === 'SIMULATION PAUSED'", timeout=6000)
 
-                # Verify mobile layout has zero horizontal overflow
+                # Verify mobile layout has zero horizontal overflow across tabs
                 page.set_viewport_size({'width': 390, 'height': 844})
-                page.wait_for_timeout(200)
-                overflow = page.evaluate('() => document.documentElement.scrollWidth - window.innerWidth')
-                assert overflow <= 0, f'Mobile horizontal overflow detected: {overflow}px'
+                for tab in ('overview', 'threats', 'assurance', 'logs'):
+                    page.click(f'#tab-btn-{tab}')
+                    page.wait_for_timeout(120)
+                    overflow = page.evaluate('() => document.documentElement.scrollWidth - window.innerWidth')
+                    assert overflow <= 0, f'Mobile horizontal overflow on tab {tab}: {overflow}px'
 
                 assert console_errors == [], f'Console errors: {console_errors}'
                 assert page_errors == [], f'Page errors: {page_errors}'
@@ -144,6 +151,8 @@ def test_operator_desk_browser_login_two_person_approval_and_pause(tmp_path, mon
         plant.model.state,
         control=plant._control_run,
         run_state=lambda: (plant.run_id, plant.paused),
+        run_scenario=plant.run_scenario,
+        scenario_status=plant.scenario_status,
     )
     desk_server, desk_thread = _start_wsgi(desk_app, desk_port)
     loop = asyncio.new_event_loop()
@@ -211,7 +220,7 @@ def test_operator_desk_browser_login_two_person_approval_and_pause(tmp_path, mon
 
 
 def test_dashboard_escalation_and_disposition_workflow(tmp_path):
-    """Exercise Threat 4 live detection + Investigator Escalation & Disposition UI in Chromium."""
+    """Exercise Threat 4 live detection + FUXA-vs-DoseProof Moat + Investigator Escalation UI in Chromium."""
     import importlib.util
     from pathlib import Path
 
@@ -231,14 +240,21 @@ def test_dashboard_escalation_and_disposition_workflow(tmp_path):
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             try:
-                page = browser.new_page(viewport={'width': 1440, 'height': 960})
+                page = browser.new_page(viewport={'width': 1440, 'height': 900})
                 errs = []
                 page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
                 page.on('pageerror', lambda e: errs.append(str(e)))
 
                 page.goto(f'http://127.0.0.1:{a_port}/', wait_until='networkidle')
                 page.wait_for_function("() => document.querySelector('#global-status').textContent.includes('THREAT-04')")
+                assert 'EVASION-04' in page.locator('#alert-items').inner_text()
+                assert 'EVASION EXPOSED' in page.locator('#dp-posture-pill').inner_text()
+
+                # Jump to Tab 02 Threats, Evasion & Escalation
+                page.click('#tab-btn-threats')
+                page.wait_for_timeout(100)
                 assert 'THREAT-04' in page.locator('#escalation-summary').inner_text()
+                assert 'T0872' in page.locator('#escalation-summary').inner_text()
 
                 # Fill investigator details and trigger 1-click escalation
                 page.fill('#disp-investigator', 'Katekiso')
@@ -248,11 +264,14 @@ def test_dashboard_escalation_and_disposition_workflow(tmp_path):
                 page.wait_for_function("() => document.querySelector('#count-escalated').textContent === '1'")
                 assert 'DISPOSITION: ESCALATED' in page.locator('#escalation-summary').inner_text()
                 assert 'Katekiso' in page.locator('#disp-timeline').inner_text()
+
+                # Switch back to Tab 01 and verify disposition badge synced into live alert stream
+                page.click('#tab-btn-overview')
                 assert 'DISPOSITION: ESCALATED' in page.locator('#alert-items').inner_text()
 
                 # Verify mobile layout has zero horizontal overflow
                 page.set_viewport_size({'width': 390, 'height': 844})
-                page.wait_for_timeout(200)
+                page.wait_for_timeout(150)
                 overflow = page.evaluate('() => document.documentElement.scrollWidth - window.innerWidth')
                 assert overflow <= 0, f'Mobile overflow: {overflow}px'
                 assert errs == [], f'Browser errors: {errs}'
@@ -262,4 +281,3 @@ def test_dashboard_escalation_and_disposition_workflow(tmp_path):
         _stop_wsgi(c_server, c_thread)
         _stop_wsgi(a_server, a_thread)
         collector.extensions['close_store']()
-

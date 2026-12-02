@@ -55,6 +55,10 @@ class Plant:
         self.ack_counter = 0
         self.paused = False
         self.sensor_a_suppressed = False
+        self.active_threat: str | None = None
+        self.triggered_at_utc: str | None = None
+        self.scenario_note: str = ""
+        self._tick_lock = threading.RLock()
         run_dir = self.settings.evidence_dir / self.run_id
         self.events = EventFactory(self.run_id)
         self.publisher = Publisher(self.settings.collector_url, run_dir / "plant-source-records.jsonl")
@@ -72,7 +76,7 @@ class Plant:
         self.desk = Desk(self._desk_emit, self._send_command, run_dir / "desk-audit.jsonl", lab_mode=lab_mode)
 
     # --- plant tick ------------------------------------------------------------------------
-    def tick(self) -> list[int]:
+    def tick_unlocked(self) -> list[int]:
         state = self.model.step()
         a = None if self.sensor_a_suppressed else self.sensor_a.sample(state.modeled_residual_mg_l, state.sim_step)
         b = self.sensor_b.sample(state.modeled_residual_mg_l, state.sim_step)
@@ -96,6 +100,45 @@ class Plant:
             b.value_mg_l,
         )
         return snapshot
+
+    def tick(self) -> list[int]:
+        with self._tick_lock:
+            return self.tick_unlocked()
+
+    def reset_run_unlocked(self, *, start_paused: bool = True) -> str:
+        run_id = new_run_id()
+        run_dir = self.settings.evidence_dir / run_id
+        publisher = Publisher(self.settings.collector_url, run_dir / 'plant-source-records.jsonl')
+        self.publisher.stop_when_caught_up = True
+        self.replay_publishers.append(self.publisher)
+        self.run_id, self.events, self.publisher = run_id, EventFactory(run_id), publisher
+        self.model.reset()
+        self.sensor_a.reset()
+        self.sensor_b.reset()
+        self.sensor_a_suppressed = False
+        self.active_threat = None
+        self.triggered_at_utc = None
+        self.scenario_note = ""
+        self.ack_counter = 0
+        self.observer.clear()
+        self.desk.reset_for_run(run_dir / 'desk-audit.jsonl')
+        self.paused = start_paused
+        return run_id
+
+    def run_scenario(self, scenario_id: str, actor_id: str = "tranos") -> dict:
+        from plant.scenarios import execute_live_scenario
+        return execute_live_scenario(
+            self,
+            scenario_id,
+            actor_id=actor_id,
+            use_controller=(self.controller.server is not None),
+        )
+
+    def scenario_status(self) -> dict:
+        from plant.scenarios import SCENARIO_CATALOG, _status_payload
+        payload = _status_payload(self, self.active_threat or "BASELINE", self.scenario_note or "Plant running normally.")
+        payload["catalog"] = SCENARIO_CATALOG
+        return payload
 
     # --- operator side ---------------------------------------------------------------------
     def _desk_emit(self, event_type: str, payload: dict, change_id: str) -> dict:
@@ -136,7 +179,7 @@ class Plant:
 
     def _control_run(self, user, action, expected_run):
         """Called on the plant loop, between ticks and controller writes."""
-        with self.desk._lock:
+        with self._tick_lock, self.desk._lock:
             if user.role != 'operator':
                 self.desk._refuse(user, action, 'Only the operator can control the simulation run.')
             if expected_run != self.run_id:
@@ -144,20 +187,7 @@ class Plant:
             if action == 'reset':
                 if self.desk._in_flight:
                     self.desk._refuse(user, action, 'Wait for the current command to finish before resetting.')
-                run_id = new_run_id()
-                run_dir = self.settings.evidence_dir / run_id
-                publisher = Publisher(self.settings.collector_url, run_dir / 'plant-source-records.jsonl')
-                self.publisher.stop_when_caught_up = True
-                self.replay_publishers.append(self.publisher)
-                self.run_id, self.events, self.publisher = run_id, EventFactory(run_id), publisher
-                self.model.reset()
-                self.sensor_a.reset()
-                self.sensor_b.reset()
-                self.sensor_a_suppressed = False
-                self.ack_counter = 0
-                self.observer.clear()
-                self.desk.reset_for_run(run_dir / 'desk-audit.jsonl')
-                self.paused = True
+                self.reset_run_unlocked(start_paused=True)
             elif action in ('pause', 'resume'):
                 self.paused = action == 'pause'
                 self.publisher.publish(source_heartbeat(
@@ -203,8 +233,14 @@ class Plant:
                 future.cancel()
                 raise DeskError('Simulation control outcome could not be confirmed. Reload the desk.') from exc
 
-        app = create_desk_app(self.desk, self.model.state, control=control,
-                              run_state=lambda: (self.run_id, self.paused))
+        app = create_desk_app(
+            self.desk,
+            self.model.state,
+            control=control,
+            run_state=lambda: (self.run_id, self.paused),
+            run_scenario=self.run_scenario,
+            scenario_status=self.scenario_status,
+        )
         server = make_server(self.settings.bind_host, self.settings.desk_port, app, threaded=True)
         threading.Thread(target=server.serve_forever, name="operator-desk", daemon=True).start()
         log.info("Operator desk on http://%s:%d", self.settings.bind_host, self.settings.desk_port)
